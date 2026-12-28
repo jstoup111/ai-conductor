@@ -270,3 +270,31 @@ Tasks 1–2 own the judgment boundary. Tasks 3–4 own the complete halt and its
 | Story 6 negative: Given changed plan or tree evidence, when recovery checks the batch, then the stale preview cannot dispatch work. | 13 | "[test] Exercise applyBuildReviewOutcome with changed plan or tree evidence. When recovery checks the batch, assert that the stale preview cannot dispatch work." | diff-local |
 | Story 7 happy: Given all repeat cases resolved with healthy gates and nothing left to repair, when the same review resumes, then review passes without another repeat halt. | 14 | "[test] Exercise applyBuildReviewOutcome with all repeat cases resolved with healthy gates and nothing left to repair. When the same review resumes, assert that review passes without another repeat halt." | diff-local |
 | Story 7 negative: Given all repeat cases resolved with an uncovered infrastructure failure, when the review resumes, then the infrastructure gate still blocks passage without another repeat halt. | 15 | "[test] Exercise applyBuildReviewOutcome with all repeat cases resolved with an uncovered infrastructure failure. When the review resumes, assert that the infrastructure gate still blocks passage without another repeat halt." | diff-local |
+
+### Task rem-prd-audit-3r1: Add scoped cap-recovery guidance (inspect findings, accept or fix, clear halt) to the exhausted-lineage stop line in build-review-adjudication-coordinator.ts, and strengthen the 'collects every repeat stop before reserving a sibling action' test in build-review-outcome.test.ts to assert the scoped recovery action on each of the four stop lines (two repeats, the regression, the exhausted lineage), not only the case IDs
+**Gate:** prd-audit
+**Rationale:** This is conforming implementation and test drift inside approved Task 3, so it needs no architecture, product, or plan decision. Task 3 Step 2 requires the collected stop to 'retain each reason-specific event and recovery text including regression and cap guidance', and its Done-when requires that one halt list all four cases with reasons and scoped recovery actions. As built, the exhausted-lineage stop (build-review-adjudication-coordinator.ts:2202) emits only 'semantic remediation case recurrence limit <id>: lineage … has N applied attempts (limit 3)' and gives no recovery action. The cap recovery (inspect findings, then accept or fix, then clear) appears only in docs/runbooks/stalled-or-stuck-feature.md. The test 'collects every repeat stop before reserving a sibling action' in build-review-outcome.test.ts checks only case IDs. The repair stays inside Task 3's Files list. It must keep the existing repeat resolve-case and regression accept lines, the four semantic_repeat_halt events, and the no-reservation assertions.
+**Criterion:** S1.1
+**Parent task:** 3
+**Done when:**
+- [test] S1.1 is satisfied by this task.
+- The repair for task rem-prd-audit-3r1 is committed and its targeted tests pass.
+
+### Task rem-prd-audit-10r1: Make the partial-resume evidence check in src/conductor/src/engine/build-review-adjudication-coordinator.ts and build-review-adjudication.ts (inputs from conductor.ts) survive the engine's own .docs/halted/ record commits, for both the tree hash and the aggregate digest, while any other changed path, changed plan, changed review source or unprovable interval still returns stale; and in src/conductor/test/engine/conductor-build-review-adjudication.test.ts add a Conductor.run proof in a real git repository, without mocking currentTreeHash and with the aggregate digest and lap id derived from the current HEAD, where the halt record and its resolved record are really committed between halt and resume, asserting in both resolution orders that BUILD receives X and Y with one charge and no second judge while B and Z stay pending, plus a negative case where a non-bookkeeping commit in the same interval yields no partial dispatch or charge
+**Gate:** prd-audit
+**Rationale:** This is an implementation and test gap inside approved Task 10, so it needs no architecture, product or plan decision. ADR adr-2026-08-29 D2.1 already requires reusing the validated graph for unchanged review evidence, and D3.5 requires independent admitted work to run after clearance. The engine's own halt-record commits are bookkeeping, not changed review evidence.
+
+Confirmed cause: the batch stores HEAD^{tree} before the halt (build-review-adjudication-coordinator.ts:2363). recordHalt and supersedeHaltRecord then commit .docs/halted/<slug>.md. authorizeBuildReviewPartialResume (build-review-adjudication.ts:81-86) therefore returns 'stale' on every flat feature.
+
+Fixing treeHash alone is not enough. The same check also compares aggregateDigest, which is the source snapshot digest. That digest hashes headSha and the graded diff (build-review-inputs.ts:502, 1194-1228), and MACHINERY_AUTHORED_PATHS (line 344) does not exclude .docs/halted/. A fresh review lap after the halt commits therefore gets a different aggregate digest as well. The batch lapId also encodes the pre-halt HEAD.
+
+Suggested approach, not mandated: reuse the existing rule in replay-preservation-gap.ts, which accepts an interval only when every commit touches only .docs/halted/. The equivalence must also show that the current review sources still match the retained batch graph, so a new or changed finding is re-judged. Anything unprovable must stay stale. Files outside Task 10's Files list are recorded with a Scope: trailer.
+
+Coverage that must survive: Task 9 (S4.2) and Task 13 (S6.2) refusals for changed plan, changed tree, foreign child and missing resolution; Task 12 (S6.1) restart recovery with one charge; and Task 10's existing assertions on X and Y dispatch, pending B and Z, both resolution orders and no second judge dispatch. Do not remove or relax those tests.
+
+Sibling check: the Task 12 restart proof at conductor-build-review-adjudication.test.ts:4966 uses the same constant tree mock. It passes through the same authorization, so the one repair covers it. Child features with durable child state write the halt record to a ref instead of the branch, so this tree movement does not affect them.
+**Criterion:** S5.1
+**Parent task:** 10
+**Done when:**
+- [test] S5.1 is satisfied by this task.
+- The repair for task rem-prd-audit-10r1 is committed and its targeted tests pass.

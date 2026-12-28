@@ -8,7 +8,7 @@ import type { StepName } from '../types/index.js';
 import { ConductorEventEmitter } from './conductor-event-emitter.js';
 import { AuditTrailWriter } from './audit-trail.js';
 import { readConductStateOverlay } from './conduct-state-store.js';
-import { pipelinePathFor } from './child-context.js';
+import { listExistingChildren, pipelinePathFor, type ChildId } from './child-context.js';
 import { resolveActiveChild } from './child-cursor.js';
 import {
   isAcceptableOperatorRationale,
@@ -19,6 +19,8 @@ import { EventPersister } from './event-persister.js';
 import { HALT_CLASS_MARKER, HALT_MARKER } from './halt-marker.js';
 import { supersedeHaltRecord } from './halt-record.js';
 import { resolveMainRepoRoot } from './park-marker.js';
+import { RemediationCaseStore, readRemediationCaseStoreFeature } from './remediation-case-store.js';
+import { haltNamesBuildReviewBatch } from './build-review-adjudication.js';
 import {
   buildCommandGuardPath,
   inspectBuildCommandGuard,
@@ -29,7 +31,6 @@ import type { GitRunner } from './pr-labels.js';
 
 /** Matches the editable decision block the next prd_audit lap harvests from HALT.cleared. */
 const OVER_SCOPE_DECISIONS_FENCE = /```json\s+over-scope-decisions\s*\n[\s\S]*?\n```/i;
-
 type HaltClearEvent = Extract<ConductorEvent, { type: 'halt_clear_authorized' }>;
 const AUTHORIZATION_AUDIT_PATHS = new Set(['.pipeline/events.jsonl', '.pipeline/audit-trail/events.jsonl']);
 
@@ -123,6 +124,38 @@ async function appendAuthorizationEvent(
   }
 }
 
+/**
+ * A HALT is operator-facing prose, not an authority record.  The batch
+ * identity comes only from the scoped durable pending batch whose store
+ * feature and child agree with the feature being cleared; the live HALT must
+ * then be the engine-rendered build_review stop naming exactly that batch.
+ * Missing, unreadable, foreign, or unrelated state deliberately falls back to
+ * the ordinary clear event shape.
+ */
+async function scopedPendingBuildReviewBatch(
+  worktree: string,
+  feature: string,
+  child: ChildId | undefined,
+  haltBody: string,
+): Promise<{ readonly batchId: string; readonly batchChild?: ChildId } | undefined> {
+  const scopes = child === undefined ? [undefined, ...(await listExistingChildren(worktree))] : [child];
+  const matches = await Promise.all(
+    scopes.map(async (scope) => {
+      const identity = await readRemediationCaseStoreFeature(worktree, undefined, scope);
+      if (!identity.ok || identity.feature === undefined || identity.feature.feature !== feature) return undefined;
+      const store = new RemediationCaseStore(worktree, identity.feature, scope === undefined ? {} : { child: scope });
+      const state = await store.read();
+      const pending = state.ok && state.state.version === 'v4' ? state.state.pendingBuildReviewBatch : undefined;
+      if (!pending || pending.feature !== feature || pending.child !== scope) return undefined;
+      if (!haltNamesBuildReviewBatch(haltBody, pending.id, scope)) return undefined;
+      return { batchId: pending.id, ...(scope === undefined ? {} : { batchChild: scope }) };
+    }),
+  );
+  const batches = matches.filter((batch): batch is NonNullable<typeof batch> => batch !== undefined);
+  // An unresolved flat/child ambiguity must never be guessed into a clearance.
+  return batches.length === 1 ? batches[0] : undefined;
+}
+
 /** Clear a live halt after recording the operator's authorization on the event spine. */
 export async function dispatchHaltClearCommand(
   command: HaltClearDispatch,
@@ -161,7 +194,7 @@ export async function dispatchHaltClearCommand(
     return 1;
   }
   let step: StepName = 'build';
-  let activeChild: number | undefined;
+  let activeChild: ChildId | undefined;
   try {
     const cursor = await resolveActiveChild(worktree, command.feature);
     if (cursor.kind === 'active') {
@@ -187,6 +220,8 @@ export async function dispatchHaltClearCommand(
     print(`halt clear: refused — ${guardRecovery.reason}.`);
     return 1;
   }
+  const haltBody = await readFile(join(worktree, HALT_MARKER), 'utf8').catch(() => '');
+  const scopedBatch = await scopedPendingBuildReviewBatch(worktree, command.feature, activeChild, haltBody);
   const event: HaltClearEvent = {
     type: 'halt_clear_authorized',
     feature: command.feature,
@@ -194,6 +229,7 @@ export async function dispatchHaltClearCommand(
     rationale,
     haltClass,
     step,
+    ...(scopedBatch === undefined ? {} : scopedBatch),
   };
   try {
     await appendAuthorizationEvent(worktree, event, deps.appendEvent);
@@ -231,9 +267,7 @@ export async function dispatchHaltClearCommand(
   }
   // A refusal-rework halt at the lap cap is classed kickback-cap yet still
   // carries an editable decision block, so the body decides, not the class.
-  const carriesDecisions =
-    haltClass === 'over-scope' ||
-    OVER_SCOPE_DECISIONS_FENCE.test(await readFile(join(worktree, HALT_MARKER), 'utf8').catch(() => ''));
+  const carriesDecisions = haltClass === 'over-scope' || OVER_SCOPE_DECISIONS_FENCE.test(haltBody);
   await unlink(join(worktree, HALT_CLASS_MARKER));
   if (carriesDecisions) {
     // The over-scope decision block is the carrier the next prd_audit lap

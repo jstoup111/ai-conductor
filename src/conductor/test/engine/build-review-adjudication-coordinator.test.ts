@@ -613,6 +613,81 @@ describe('coordinateBuildReviewAdjudication', () => {
     (source) => source.rubric === 'security',
   )!;
 
+  // Covers: S3.2, task:2
+  it.each([
+    ['self-referential-prerequisite', ['case-1']],
+    ['unknown-prerequisite-case', ['case-outside-the-graph']],
+  ] as const)('rejects %s prerequisite graphs before creating effects', async (reason, requiresCases) => {
+    const root = await projectRoot();
+    const store = new RemediationCaseStore(root, feature);
+    const charge = vi.fn(chargeBuildReviewEffectInLedger);
+    const judgement: RemediationCaseJudgement = {
+      ...actionJudgement(),
+      cases: [
+        {
+          ...actionJudgement().cases[0]!,
+          effect: {
+            kind: 'action',
+            route: 'build',
+            tasks: [
+              {
+                title: 'Add the missing assertion',
+                requiresCases,
+                requiresCasesRationale: 'This task needs the named prerequisite case to be settled first.',
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const result = await coordinateBuildReviewAdjudication({
+      ...input(root, async () => judgement),
+      chargeEffect: charge,
+    });
+
+    expect(result).toEqual({ ok: false, detail: `invalid remediation judgement ${reason}` });
+    expect(charge).not.toHaveBeenCalled();
+    await expect(store.read()).resolves.toMatchObject({ ok: true, state: { feature, cases: [] } });
+    await expect(access(join(root, '.pipeline', 'build-review-work-order.json'))).rejects.toThrow();
+  });
+
+  // Covers: S3.2, task:2
+  it('rejects a cyclic prerequisite graph before creating an order or charge', async () => {
+    const root = await projectRoot();
+    const store = new RemediationCaseStore(root, feature);
+    const charge = vi.fn(chargeBuildReviewEffectInLedger);
+    const base = mixedJudgement();
+    const judgement: RemediationCaseJudgement = {
+      ...base,
+      cases: base.cases.map((caseRow, index) => ({
+        ...caseRow,
+        effect: {
+          kind: 'action' as const,
+          route: 'build' as const,
+          tasks: [
+            {
+              title: `Repair test ${index + 1}`,
+              requiresCases: [index === 0 ? 'case-live' : 'case-accepted'],
+              requiresCasesRationale: 'The paired repair must settle first.',
+            },
+          ],
+        },
+      })),
+    };
+
+    const result = await coordinateBuildReviewAdjudication({
+      ...input(root, async () => judgement),
+      aggregate: mixedAggregate,
+      chargeEffect: charge,
+    });
+
+    expect(result).toEqual({ ok: false, detail: 'invalid remediation judgement cyclic-prerequisite-case' });
+    expect(charge).not.toHaveBeenCalled();
+    await expect(store.read()).resolves.toMatchObject({ ok: true, state: { feature, cases: [] } });
+    await expect(access(join(root, '.pipeline', 'build-review-work-order.json'))).rejects.toThrow();
+  });
+
   // Covers: S2.1, S2.2, S2.3, task:4, task:7
   it('re-judges one refused binding without mutating durable state before the correction', async () => {
     const root = await projectRoot();
@@ -3790,6 +3865,229 @@ describe('coordinateBuildReviewAdjudication', () => {
     ).toHaveLength(1);
   });
 
+  // Covers: task:4
+  it('excludes a concurrently settled repeat before collecting two live repeat stops', async () => {
+    const root = await projectRoot();
+    const store = new RemediationCaseStore(root, feature);
+    const repeatAggregate = joinBuildReviewRubricOutcomes({
+      lapId: 'settled-repeat-lap' as never,
+      snapshotDigest: 'settled-repeat-snapshot',
+      results: {
+        testQuality: {
+          kind: 'judged',
+          rubric: 'testQuality',
+          lapId: 'settled-repeat-lap' as never,
+          snapshotDigest: 'settled-repeat-snapshot',
+          contractVersion: 'v3',
+          verdict: 'FAIL',
+          findings: ['settled', 'live-a', 'live-b'].map((name) => ({
+            concernKind: 'test-insensitive' as const,
+            summary: `${name} repeat needs a focused assertion.`,
+            evidenceLocations: [`test/${name}.test.ts:1`],
+            anchor: {
+              rubric: 'testQuality' as const,
+              locus: { path: `test/${name}.test.ts`, contentHash: `sha256:${name}`, display: `${name} test` },
+            },
+          })),
+        },
+      },
+    });
+    const sources = projectBuildReviewAggregateSources(repeatAggregate)!;
+    const sourceIds = sources.map(buildReviewAdjudicationSourceId);
+    const caseIds = ['case-settled', 'case-live-a', 'case-live-b'];
+    await seedCases(store, {
+      version: 'v1',
+      feature,
+      cases: caseIds.map((id, index) => ({
+        id,
+        domain: 'build_review' as const,
+        disposition: 'act' as const,
+        priority: 'high' as const,
+        confidence: 'high' as const,
+        rationale: `${id} was previously attempted.`,
+        resolution: 'open' as const,
+        sources: [{ sourceId: sourceIds[index]!, outcome: 'acted' as const, recordedAt: '2026-12-27T00:00:00.000Z' }],
+        effect: {
+          id: `effect-${id}`,
+          kind: 'action' as const,
+          status: 'applied' as const,
+          workOrderId: 'order-repeats',
+        },
+      })),
+    });
+    await publishBuildReviewWorkOrder(root, {
+      version: 'v1',
+      domain: 'build_review',
+      feature,
+      effectId: 'effect-case-settled',
+      cases: caseIds.map((caseId) => ({ caseId, priority: 'high' as const, tasks: [{ title: `Repair ${caseId}` }] })),
+    });
+    await markBuildReviewWorkOrderAttempted(root, feature);
+    const charge = vi.fn(chargeBuildReviewEffectInLedger);
+    const judgement: RemediationCaseJudgement = {
+      mode: 'case-v1',
+      domain: 'build_review',
+      // The settled source is removed before the judge contract is checked;
+      // the two live repeats are the complete remaining judgement.
+      sourceOutcomes: sourceIds.slice(1).map((sourceId, index) => ({
+        sourceId,
+        outcome: 'acted' as const,
+        caseRef: caseIds[index + 1]!,
+      })),
+      cases: caseIds.slice(1).map((caseRef, index) => ({
+        caseRef,
+        existingCaseId: caseIds[index + 1]!,
+        disposition: 'act' as const,
+        priority: 'high' as const,
+        confidence: 'high' as const,
+        rationale: `${caseRef} remains live.`,
+        effect: { kind: 'action' as const, route: 'build' as const, tasks: [{ title: `Repair ${caseRef}` }] },
+      })),
+    };
+
+    const result = await coordinateBuildReviewAdjudication({
+      ...input(root, async () => judgement),
+      aggregate: repeatAggregate,
+      operatorResolvedFindingIds: new Set([sources[0]!.findingId]),
+      chargeEffect: charge,
+      generateId: sequentialIds('settled-repeat'),
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('case-live-a'),
+    });
+    if (result.ok) throw new Error('expected repeat halt');
+    expect(result.detail).toContain('case-live-b');
+    expect(result.detail).not.toContain('case-settled');
+    expect(charge).not.toHaveBeenCalled();
+    const after = await store.read();
+    if (!after.ok) throw new Error(after.reason);
+    expect(after.state.cases.find((record) => record.id === 'case-settled')?.resolution).toBe('resolved');
+    expect(after.state.cases.map((record) => record.id)).toEqual(caseIds);
+  });
+
+  // Covers: task:7
+  it('holds uncertain prerequisite work in the repeat-halt preview', async () => {
+    const root = await projectRoot();
+    const partialAggregate = joinBuildReviewRubricOutcomes({
+      lapId: 'uncertain-prerequisite-lap' as never,
+      snapshotDigest: 'uncertain-prerequisite-snapshot',
+      results: {
+        testQuality: {
+          kind: 'judged',
+          rubric: 'testQuality',
+          lapId: 'uncertain-prerequisite-lap' as never,
+          snapshotDigest: 'uncertain-prerequisite-snapshot',
+          contractVersion: 'v3',
+          verdict: 'FAIL',
+          findings: ['repeat', 'uncertain', 'dependent'].map((name) => ({
+            concernKind: 'test-insensitive' as const,
+            summary: `${name} repair is required.`,
+            evidenceLocations: [`test/${name}.test.ts:1`],
+            anchor: {
+              rubric: 'testQuality' as const,
+              locus: { path: `test/${name}.test.ts`, contentHash: `sha256:${name}`, display: `${name} test` },
+            },
+          })),
+        },
+      },
+    });
+    const partialSources = projectBuildReviewAggregateSources(partialAggregate)!;
+    const store = new RemediationCaseStore(root, feature);
+    const repeatSourceId = buildReviewAdjudicationSourceId(partialSources[0]!);
+    await seedCases(store, {
+      version: 'v1',
+      feature,
+      cases: [
+        {
+          id: 'case-repeat',
+          domain: 'build_review',
+          disposition: 'act',
+          priority: 'high',
+          confidence: 'high',
+          rationale: 'This repair was already attempted.',
+          resolution: 'open',
+          sources: [{ sourceId: repeatSourceId, outcome: 'acted', recordedAt: '2026-12-27T00:00:00.000Z' }],
+          effect: { id: 'effect-repeat', kind: 'action', status: 'applied', workOrderId: 'order-repeat' },
+        },
+      ],
+    });
+    await publishBuildReviewWorkOrder(root, {
+      version: 'v1',
+      domain: 'build_review',
+      feature,
+      effectId: 'effect-repeat',
+      cases: [{ caseId: 'case-repeat', priority: 'high', tasks: [{ title: 'Previously attempted repair' }] }],
+    });
+    await markBuildReviewWorkOrderAttempted(root, feature);
+    const charge = vi.fn(chargeBuildReviewEffectInLedger);
+    const judgement: RemediationCaseJudgement = {
+      mode: 'case-v1',
+      domain: 'build_review',
+      sourceOutcomes: [
+        { sourceId: repeatSourceId, outcome: 'acted', caseRef: 'repeat' },
+        { sourceId: buildReviewAdjudicationSourceId(partialSources[1]!), outcome: 'acted', caseRef: 'uncertain' },
+        { sourceId: buildReviewAdjudicationSourceId(partialSources[2]!), outcome: 'acted', caseRef: 'dependent' },
+      ],
+      cases: [
+        {
+          caseRef: 'repeat',
+          existingCaseId: 'case-repeat',
+          disposition: 'act',
+          priority: 'high',
+          confidence: 'high',
+          rationale: 'The attempted repair remains open.',
+          effect: { kind: 'action', route: 'build', tasks: [{ title: 'Repeat repair' }] },
+        },
+        {
+          caseRef: 'uncertain',
+          disposition: 'act',
+          priority: 'high',
+          confidence: 'high',
+          rationale: 'The repair lacks independence evidence.',
+          effect: { kind: 'action', route: 'build', tasks: [{ title: 'Uncertain repair', requiresCases: 'unknown' }] },
+        },
+        {
+          caseRef: 'dependent',
+          disposition: 'act',
+          priority: 'high',
+          confidence: 'high',
+          rationale: 'This repair cannot start until the uncertain repair settles.',
+          effect: {
+            kind: 'action',
+            route: 'build',
+            tasks: [
+              {
+                title: 'Dependent repair',
+                requiresCases: ['uncertain'],
+                requiresCasesRationale: 'It changes the same boundary.',
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const result = await coordinateBuildReviewAdjudication({
+      ...input(root, async () => judgement),
+      aggregate: partialAggregate,
+      chargeEffect: charge,
+      generateId: sequentialIds('uncertain-prerequisite'),
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('uncertain (unknown-prerequisites)'),
+    });
+    if (result.ok) throw new Error('expected repeat halt');
+    expect(result.detail).toContain('dependent (unknown-prerequisites: uncertain)');
+    expect(charge).not.toHaveBeenCalled();
+    const after = await store.read();
+    if (!after.ok) throw new Error(after.reason);
+    expect(after.state.cases.map((record) => record.id)).toEqual(['case-repeat']);
+  });
+
   it('settles acceptances that arrive over more rounds than the retired three-round cap', async () => {
     const root = await projectRoot();
     const events: ConductorEvent[] = [];
@@ -4678,8 +4976,9 @@ describe('coordinateBuildReviewAdjudication', () => {
 
     expect(result).toMatchObject({
       ok: false,
-      detail:
-        'semantic remediation case repeat case-repeat; resolve with ai-conductor build-review resolve-case --feature feature --case case-repeat --rationale "<why>"',
+      detail: expect.stringMatching(
+        /^semantic remediation case repeat case-repeat; build-review batch lap-1\.[0-9a-f-]{36}; resolve with ai-conductor build-review resolve-case --feature feature --case case-repeat --rationale "<why>"; no repair remains; BUILD will not start$/,
+      ),
     });
     const after = await store.read();
     if (!after.ok) throw new Error(`unexpected case-store failure: ${after.reason}`);

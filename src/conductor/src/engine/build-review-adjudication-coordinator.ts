@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
-import { readFile } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 
 import { resolveFeaturePlanPath } from './artifacts.js';
@@ -20,8 +20,14 @@ import { parsePlanTaskBodies, parsePlanTaskPaths, parsePlanTaskTitles } from './
 import { parsePlanDependencyGraph } from './plan-dependencies.js';
 import { canonicalizeBuildReviewFindingIdentity } from './build-review-finding-identity.js';
 import {
+  authorizeBuildReviewPartialResume,
   authorizeBuildReviewRemediationActionEffects,
+  buildReviewPendingActionsFromCases,
+  formatBuildReviewBatchMarker,
+  formatBuildReviewPendingActionPreview,
   formatBuildReviewResolveCaseCommand,
+  formatBuildReviewResolutionForecasts,
+  selectAuthorizedBuildReviewActions,
   orderBuildReviewActionCases,
   reduceBuildReviewAdjudication,
   renderBuildReviewAdjudicationTrace,
@@ -48,6 +54,7 @@ import {
   STRANDED_DEFERRAL_RESERVATION_DIAGNOSTIC,
 } from './remediation-case-effects.js';
 import type { RemediationCaseJudgement } from './remediation-case-artifact.js';
+import { HALT_MARKER } from './halt-marker.js';
 import {
   bindableDispositions,
   classifyRemediationCaseReuse,
@@ -78,6 +85,8 @@ import {
   drainRemediationCaseOutbox,
   finalizedBuildReviewSourceIds,
   RemediationCaseStore,
+  retainedBuildReviewAttemptedCaseIds,
+  type PendingBuildReviewBatch,
   type RemediationCaseOutboxEntry,
   type RemediationCaseRecord,
   type RemediationCaseSuppressionEntry,
@@ -88,6 +97,7 @@ import {
 import {
   classifyIndexOnlyAdmission,
   validateRemediationCaseGraph,
+  type ProposedRemediationCase,
   type RemediationCaseGraph,
 } from './remediation-case-validator.js';
 import type { BuildReviewFeatureIdentity } from './build-review-dispositions.js';
@@ -97,6 +107,7 @@ import type { EffectMarkerTrackerClient } from './tracker-client.js';
 import type { RemediationCaseDeferralEffect } from './remediation-case-artifact.js';
 import type { ConductorEvent } from '../types/events.js';
 import type { ChildId } from './child-context.js';
+import { captureReplayPreservationGap, type ReplayGapGit } from './replay-preservation-gap.js';
 
 type RemediationCaseLifecycleEvent = Extract<
   ConductorEvent,
@@ -370,6 +381,10 @@ export interface BuildReviewAdjudicationCoordinatorInput {
   readonly absenceRetirementMechanicallyHealthy?: boolean;
   readonly judge: (context: unknown) => Promise<RemediationCaseJudgement>;
   readonly chargeInput: BumpKickbackGateInput;
+  /** Current git identity, captured by the conductor beside the review evidence. */
+  readonly currentHeadSha?: string | null;
+  /** Git boundary used only to prove that a changed tree is engine halt bookkeeping. */
+  readonly replayGapGit?: ReplayGapGit;
   /** Injectable only at the charge boundary; production retains the ledger adapter. */
   readonly chargeEffect?: typeof chargeBuildReviewEffectInLedger;
   readonly tracker?: EffectMarkerTrackerClient;
@@ -392,6 +407,100 @@ export interface BuildReviewAdjudicationCoordinatorInput {
   readonly emit?: (event: RemediationCaseLifecycleEvent) => void | Promise<void>;
   /** Canonical event-spine delivery for durable outbox occurrences. */
   readonly emitOrThrow?: (event: ConductorEvent) => Promise<unknown>;
+  /**
+   * Batch-scoped operator clearances from the event spine. Production reads
+   * the feature's persisted events; an active HALT means none has activated.
+   */
+  readonly readHaltClearances?: () => Promise<readonly BuildReviewBatchClearance[]>;
+}
+
+/** The batch-scoped part of an authorized `halt_clear_authorized` occurrence. */
+export interface BuildReviewBatchClearance {
+  readonly batchId: string;
+  readonly feature: string;
+  readonly child?: ChildId;
+}
+
+/**
+ * Read batch-scoped clearances from the existing event history.  A clear is
+ * only active once its marker removal succeeded, so a remaining HALT yields
+ * no clearance at all.
+ */
+export async function readBuildReviewBatchClearances(projectRoot: string): Promise<BuildReviewBatchClearance[]> {
+  const halted = await access(join(projectRoot, HALT_MARKER)).then(
+    () => true,
+    () => false,
+  );
+  if (halted) return [];
+  let history: string;
+  try {
+    history = await readFile(join(projectRoot, '.pipeline', 'events.jsonl'), 'utf8');
+  } catch {
+    return [];
+  }
+  return history.split('\n').flatMap((line) => {
+    if (line.trim() === '') return [];
+    let event: unknown;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      return [];
+    }
+    if (typeof event !== 'object' || event === null) return [];
+    const record = event as Record<string, unknown>;
+    if (
+      record.type !== 'halt_clear_authorized' ||
+      typeof record.batchId !== 'string' ||
+      typeof record.feature !== 'string' ||
+      (record.batchChild !== undefined && typeof record.batchChild !== 'number')
+    )
+      return [];
+    return [
+      {
+        batchId: record.batchId,
+        feature: record.feature,
+        ...(record.batchChild === undefined ? {} : { child: record.batchChild as ChildId }),
+      },
+    ];
+  });
+}
+
+/** Work-order rows carry only BUILD instructions; prerequisite evidence stays in case state. */
+function workOrderTasks(
+  tasks: readonly (BuildReviewWorkOrderTask & {
+    readonly requiresCases?: unknown;
+    readonly requiresCasesRationale?: unknown;
+  })[],
+): BuildReviewWorkOrderTask[] {
+  return tasks.map((task) =>
+    'admittedTaskIds' in task
+      ? { title: task.title, admittedTaskIds: task.admittedTaskIds, admissionRationale: task.admissionRationale }
+      : { title: task.title },
+  );
+}
+
+/**
+ * The admitted proposals in the judgement's own strict shape, so the store can
+ * revalidate them with the artifact parser before any replay.
+ */
+function retainedBatchGraph(
+  judgement: RemediationCaseJudgement,
+  proposals: readonly ProposedRemediationCase[],
+): RemediationCaseJudgement {
+  const caseRefs = new Set(proposals.map((proposed) => proposed.case.caseRef));
+  const sourceOutcomes = judgement.sourceOutcomes.filter((source) => caseRefs.has(source.caseRef));
+  const cases = proposals.map((proposed) => proposed.case);
+  return judgement.mode === 'case-v2'
+    ? { ...judgement, sourceOutcomes, cases }
+    : { mode: 'case-v1', domain: judgement.domain, sourceOutcomes, cases };
+}
+
+/** Regroup a retained judgement-shaped graph into its proposals. */
+function proposalsOf(graph: RemediationCaseJudgement): ProposedRemediationCase[] {
+  return graph.cases.map((caseRow) => ({
+    case: caseRow,
+    sources: graph.sourceOutcomes.filter((source) => source.caseRef === caseRow.caseRef),
+  }));
 }
 
 /**
@@ -743,11 +852,18 @@ export async function coordinateBuildReviewAdjudication(
       if (!exitAttemptEvidence.ok && classifyBuildReviewDurableRead(exitAttemptEvidence) === 'invalid') {
         return fail(`build-review work order ${exitAttemptEvidence.reason}`);
       }
+      const exitState = await store.read();
+      if (!exitState.ok) return failStore('case store', exitState);
       const absentSettled = await reconcileRemediationCases(store, {
         graph: { sourceOutcomes: [], cases: [] },
         recordedAt: new Date().toISOString(),
         generateId: input.generateId ?? randomUUID,
-        attemptedCaseIds: exitAttemptEvidence.ok ? exitAttemptEvidence.attemptedCaseIds : [],
+        attemptedCaseIds: [
+          ...new Set([
+            ...(exitAttemptEvidence.ok ? exitAttemptEvidence.attemptedCaseIds : []),
+            ...retainedBuildReviewAttemptedCaseIds(exitState.state),
+          ]),
+        ],
         lapId: input.aggregate.lapId,
         effectiveAcceptedSourceIds: new Set(),
         mechanicallyHealthy: absenceRetirementMechanicallyHealthy,
@@ -996,6 +1112,46 @@ export async function coordinateBuildReviewAdjudication(
     }
   };
   /**
+   * A semantic halt can leave other sources live, so it cannot take the
+   * terminal `finalize` route.  It still must persist an acceptance that
+   * arrived before the halt is committed; otherwise a settled sibling is
+   * replayed as an open repeat on the next lap.
+   */
+  const settleAcceptedBeforeHalt = async (acceptedFindingIds: ReadonlySet<string>): Promise<boolean> => {
+    const acceptedSourceIds = new Set(
+      sources
+        .filter((source) => acceptedFindingIds.has(source.findingId) && !nonActionable(source.findingId))
+        .map(buildReviewAdjudicationSourceId),
+    );
+    if (acceptedSourceIds.size === 0) return true;
+    const settled = await store.mutate(async (state) => {
+      const cases = state.cases.map((record) => {
+        const origins = record.sources
+          .filter((source) => acceptedSourceIds.has(source.sourceId) && source.outcome !== 'carried')
+          .filter((source) => !record.operatorAcceptance?.origins.some((origin) => origin.sourceId === source.sourceId))
+          .map((source) => ({ sourceId: source.sourceId, lapId: input.aggregate.lapId }));
+        const withOrigins =
+          origins.length === 0
+            ? record
+            : {
+                ...record,
+                operatorAcceptance: { origins: [...(record.operatorAcceptance?.origins ?? []), ...origins] },
+              };
+        return retiresOpenBuildReviewCase(withOrigins, {
+          liveSourceIds: retainScopeEmptySources(new Set(sources.map(buildReviewAdjudicationSourceId))),
+          effectiveAcceptedSourceIds: acceptedSourceIds,
+          mechanicallyHealthy: absenceRetirementMechanicallyHealthy,
+        })
+          ? retireOpenBuildReviewCase(withOrigins)
+          : withOrigins;
+      });
+      return { value: undefined, nextState: { ...state, cases } };
+    });
+    if (!settled.ok) return false;
+    await drainOutbox();
+    return true;
+  };
+  /**
    * A reuse halt names its recovery. A repeated case is still open, so the
    * operator resolves it; a regressed case is already resolved and refuses
    * resolve-case, so only accepting the re-raised finding (or fixing it) helps.
@@ -1005,10 +1161,19 @@ export async function coordinateBuildReviewAdjudication(
     reuse: 'halt-repeat' | 'halt-regression',
     caseId: string,
     sourceIds: readonly string[],
+    batchId?: string,
   ): string => {
     const feature = input.feature.feature;
     if (reuse === 'halt-repeat') {
-      return `semantic remediation case repeat ${caseId}; resolve with ${formatBuildReviewResolveCaseCommand({ feature, child: input.child, caseId })}`;
+      // halt-clear-cli validates this marker against the durable pending
+      // batch before binding a clearance to it; the store, not this text, is
+      // the batch authority. A halt with no persisted batch names none.
+      const batch = batchId === undefined ? '' : `; ${formatBuildReviewBatchMarker(batchId, input.child)}`;
+      const preview = formatBuildReviewResolutionForecasts({
+        actions: buildReviewPendingActionsFromCases(admitted.map((proposed) => proposed.case)),
+        knownCaseRefs: new Set(admitted.map((proposed) => proposed.case.caseRef)),
+      });
+      return `semantic remediation case repeat ${caseId}${batch}; resolve with ${formatBuildReviewResolveCaseCommand({ feature, child: input.child, caseId })}; ${preview}`;
     }
     if (input.child !== undefined) {
       return `semantic remediation case regression ${caseId}; fix the finding on child ${input.child} (build-review accept has no --child yet)`;
@@ -1048,6 +1213,8 @@ export async function coordinateBuildReviewAdjudication(
     } catch {
       return fail('operator disposition state is unavailable');
     }
+    if (!(await settleAcceptedBeforeHalt(latest)))
+      return fail('case store unavailable while settling accepted sources');
     if (allOperatorResolved(latest)) {
       return finalize({
         tasksByCaseId: new Map(),
@@ -1130,7 +1297,14 @@ export async function coordinateBuildReviewAdjudication(
   if (!attemptEvidence.ok && classifyBuildReviewDurableRead(attemptEvidence) === 'invalid') {
     return fail(`build-review work order ${attemptEvidence.reason}`);
   }
-  const attemptedCaseIds = attemptEvidence.ok ? attemptEvidence.attemptedCaseIds : [];
+  // A narrower partial order replaces the published attempt list; the held
+  // cases' earlier attempts survive in the pending batch instead.
+  const attemptedCaseIds = [
+    ...new Set([
+      ...(attemptEvidence.ok ? attemptEvidence.attemptedCaseIds : []),
+      ...retainedBuildReviewAttemptedCaseIds(prior.state),
+    ]),
+  ];
   const attempted = new Set(attemptedCaseIds);
   // An open, applied action case from an earlier lap that BUILD never attempted
   // (the feature halted first) keeps its tasks only in the published order. A
@@ -1156,6 +1330,8 @@ export async function coordinateBuildReviewAdjudication(
     input.readPlanContract ?? (() => sourcePlanContract(input.projectRoot, input.aggregate, input.feature))
   )();
   const taskStatus = await (input.readTaskStatus ?? (() => sourceTaskStatus(input.projectRoot)))();
+  // A halted batch may only be replayed against the plan it was judged under.
+  const planDigest = `sha256:${createHash('sha256').update(JSON.stringify(planContract)).digest('hex')}`;
   const openCaseIds = new Set(
     prior.state.cases.filter((record) => record.resolution === 'open').map((record) => record.id),
   );
@@ -1302,6 +1478,316 @@ export async function coordinateBuildReviewAdjudication(
     retainScopeEmptySources(
       new Set(dispatchSources.filter((source) => !accepted.has(source.findingId)).map(buildReviewAdjudicationSourceId)),
     );
+  // A halted batch resumes from its retained, validated graph rather than a
+  // new judgement: the only new authority is the operator's scoped clearance
+  // and resolution, both re-read here from durable state.
+  const resumePendingBuildReviewBatch = async (
+    batch: PendingBuildReviewBatch,
+  ): Promise<BuildReviewAdjudicationCoordinatorResult | undefined> => {
+    let clearances: readonly BuildReviewBatchClearance[];
+    try {
+      clearances = await (input.readHaltClearances ?? (() => readBuildReviewBatchClearances(input.projectRoot)))();
+    } catch {
+      return fail('halt clearance history is unavailable');
+    }
+    const clearance = clearances.filter((candidate) => candidate.batchId === batch.id).at(-1);
+    const priorById = new Map(prior.state.cases.map((record) => [record.id, record]));
+    const live = liveSourceIdsFor(resolved);
+    const currentSourceIds = new Set(currentSources.map(buildReviewAdjudicationSourceId));
+    const sameReviewSources =
+      batch.reviewSourceIds !== undefined &&
+      batch.reviewSourceIds.length === currentSourceIds.size &&
+      batch.reviewSourceIds.every((sourceId) => currentSourceIds.has(sourceId));
+    const evidenceChanged =
+      batch.aggregateDigest !== input.aggregate.snapshotDigest ||
+      batch.treeHash !== (input.chargeInput.treeHash ?? 'unavailable') ||
+      batch.lapId !== input.aggregate.lapId;
+    const bookkeepingEquivalent =
+      !evidenceChanged ||
+      (sameReviewSources &&
+        batch.headSha !== undefined &&
+        input.currentHeadSha !== undefined &&
+        input.currentHeadSha !== null &&
+        input.replayGapGit !== undefined &&
+        (await captureReplayPreservationGap(input.replayGapGit, batch.headSha, input.currentHeadSha, [])) !== null);
+    // A stop owner can only carry an operator resolution that arrived after
+    // the halt: an already-resolved owner would have been carried, not stopped.
+    const resolvedStops = batch.stops.filter((stop) => {
+      const owner = priorById.get(stop.caseId);
+      return (
+        (owner?.resolution === 'resolved' && owner.operatorResolution !== undefined) ||
+        stop.sourceIds.every((sourceId) => !live.has(sourceId))
+      );
+    });
+    const authorizationInput = {
+      batch: {
+        batchId: batch.id,
+        feature: batch.feature,
+        ...(batch.child === undefined ? {} : { child: batch.child }),
+        aggregateDigest: batch.aggregateDigest,
+        treeHash: batch.treeHash,
+        planDigest: batch.planDigest,
+        lapId: batch.lapId,
+        stoppedSourceIds: batch.stoppedSourceIds,
+      },
+      ...(clearance === undefined ? {} : { clearance }),
+      feature: input.feature.feature,
+      ...(input.child === undefined ? {} : { child: input.child }),
+      aggregateDigest: input.aggregate.snapshotDigest,
+      treeHash: input.chargeInput.treeHash ?? 'unavailable',
+      planDigest,
+      lapId: input.aggregate.lapId,
+      bookkeepingEquivalent,
+      resolvedSourceIds: new Set(resolvedStops.flatMap((stop) => stop.sourceIds)),
+    };
+    const authorization = authorizeBuildReviewPartialResume({ ...authorizationInput, mechanical: input.mechanical });
+    const stopRefs = new Set(batch.stops.map((stop) => stop.caseRef));
+    const onlyStops = batch.graph.cases.every((caseRow) => stopRefs.has(caseRow.caseRef));
+    const allStopsResolved = resolvedStops.length === batch.stops.length;
+    // Every stop is settled and nothing else was proposed: no judge, no
+    // charge, and the reducer (not this branch) chooses PASS or the
+    // mechanical lane from the settled durable state.
+    const settleResolvedBatch = async (): Promise<BuildReviewAdjudicationCoordinatorResult> => {
+      const settledSourceIds = new Set(resolvedStops.flatMap((stop) => stop.sourceIds));
+      liveSourceIdsFor = (accepted) =>
+        retainScopeEmptySources(
+          new Set(
+            dispatchSources
+              .filter((source) => !accepted.has(source.findingId))
+              .map(buildReviewAdjudicationSourceId)
+              .filter((sourceId) => settledSourceIds.has(sourceId)),
+          ),
+        );
+      return finalize({ tasksByCaseId: new Map(), republishWorkOrder: false, dispatchSkipped: true });
+    };
+    if (!authorization.ok) {
+      // Uncovered infrastructure keeps precedence: content settlement may not
+      // turn it into PASS, but it also does not re-judge a resolved batch.
+      if (
+        authorization.code === 'infrastructure' &&
+        onlyStops &&
+        allStopsResolved &&
+        authorizeBuildReviewPartialResume({ ...authorizationInput, mechanical: 'healthy' }).ok
+      )
+        return settleResolvedBatch();
+      // Uncleared, foreign, unresolved, or stale: no partial order or charge.
+      // The ordinary review below re-judges from current evidence.
+      return undefined;
+    }
+    // Consistency and escalation authority precede any partial order: a
+    // durable owner stop over a live source, or a retained graph that was
+    // itself blocked, leaves the batch to an ordinary review.
+    const dispatchSourceIdSet = new Set(dispatchSourceIds);
+    if (
+      prior.state.cases.some(
+        (record) =>
+          isBuildReviewDecisionStop(record) &&
+          record.sources.some((source) => dispatchSourceIdSet.has(source.sourceId)),
+      ) ||
+      (batch.graph.mode === 'case-v2' &&
+        (batch.graph.consistency.verdict === 'blocked' ||
+          batch.graph.cases.some((caseRow) => caseRow.disposition === 'escalate')))
+    )
+      return undefined;
+    if (onlyStops && allStopsResolved) return settleResolvedBatch();
+    const resolvedCaseRefs = new Set(resolvedStops.map((stop) => stop.caseRef));
+    const selection = selectAuthorizedBuildReviewActions({
+      actions: buildReviewPendingActionsFromCases(
+        batch.graph.cases.filter((caseRow) => !stopRefs.has(caseRow.caseRef)),
+      ),
+      knownCaseRefs: new Set(batch.graph.cases.map((caseRow) => caseRow.caseRef)),
+      resolvedCaseRefs,
+      authorization,
+    });
+    // A restart after the reservation restores exactly the order it bound.
+    const readyRefs = batch.dispatchedCaseRefs ?? selection.readyCaseRefs;
+    if (readyRefs.length === 0) {
+      // Only uncertain rows remain once every stop is resolved; a fresh
+      // review decides them on the ordinary path.
+      if (allStopsResolved) return undefined;
+      const unresolvedStops = batch.stops.filter((stop) => !resolvedStops.includes(stop));
+      // ai-conductor:session-command-context=operator-only
+      const detail = [
+        ...unresolvedStops.map(
+          (stop) =>
+            `build-review stop ${stop.caseId} remains open; ${formatBuildReviewBatchMarker(batch.id, input.child)}; resolve with ${formatBuildReviewResolveCaseCommand({ feature: input.feature.feature, child: input.child, caseId: stop.caseId })}`,
+        ),
+        formatBuildReviewPendingActionPreview(selection),
+      ].join('\n');
+      // /ai-conductor:session-command-context
+      return failUnlessAccepted(detail, {
+        settleAbsentAttempted: false,
+        caseSourceIds: unresolvedStops.map((stop) => new Set(stop.sourceIds)),
+      });
+    }
+    const ready = new Set(readyRefs);
+    const proposals = proposalsOf(batch.graph);
+    const readyProposals = proposals.filter((proposed) => ready.has(proposed.case.caseRef));
+    const carriedStops = proposals.filter((proposed) => {
+      if (!resolvedCaseRefs.has(proposed.case.caseRef) || proposed.case.existingCaseId === undefined) return false;
+      const owner = priorById.get(proposed.case.existingCaseId);
+      return owner !== undefined && classifyRemediationCaseReuse(owner, attempted, carryInput) === 'carry';
+    });
+    const replayRefs = new Set([...readyProposals, ...carriedStops].map((proposed) => proposed.case.caseRef));
+    const reconciledBatch = await reconcileRemediationCases(store, {
+      graph: {
+        sourceOutcomes: batch.graph.sourceOutcomes.filter((source) => replayRefs.has(source.caseRef)),
+        cases: [...readyProposals, ...carriedStops],
+      },
+      recordedAt: new Date().toISOString(),
+      generateId: input.generateId ?? randomUUID,
+      attemptedCaseIds,
+      lapId: input.aggregate.lapId,
+      ...(carriedStops.length === 0
+        ? {}
+        : { carry: { caseRefs: carriedStops.map((proposed) => proposed.case.caseRef), lapId: input.aggregate.lapId } }),
+      effectiveAcceptedSourceIds: await effectiveAcceptedSourceIds(),
+      // Held and still-stopped sources remain live: their cases stay pending.
+      liveSourceIds: retainScopeEmptySources(new Set(dispatchSourceIds)),
+      mechanicallyHealthy: absenceRetirementMechanicallyHealthy,
+      resolveAbsentOpenNonActionCases: absenceRetirementMechanicallyHealthy,
+      allowAppliedByAbsence: true,
+    });
+    if (!reconciledBatch.ok) {
+      return reconciledBatch.reason === 'store-failure'
+        ? failStore('case store', { reason: reconciledBatch.storeReason, violation: reconciledBatch.violation })
+        : failUnlessAccepted(`case reconciliation ${reconciledBatch.reason}`, { settleAbsentAttempted: false });
+    }
+    await drainOutbox();
+    const batchCaseIdsByRef = new Map(reconciledBatch.caseIdsByRef);
+    const tasksByCaseId = new Map<string, readonly BuildReviewWorkOrderTask[]>();
+    for (const proposed of readyProposals) {
+      const caseId = batchCaseIdsByRef.get(proposed.case.caseRef);
+      if (!caseId || proposed.case.effect.kind !== 'action') return fail('action case identity was not reconciled');
+      tasksByCaseId.set(caseId, workOrderTasks(proposed.case.effect.tasks));
+    }
+    // Bind the selection to this batch under the store lease before any
+    // charge, and keep the held cases' attempt evidence that the narrower
+    // order is about to replace.
+    const bound = await store.mutate(async (state) => {
+      const current = state.version === 'v4' ? state.pendingBuildReviewBatch : undefined;
+      if (state.version !== 'v4' || current?.id !== batch.id) return { value: false };
+      const retainedAttemptedCaseIds = [
+        ...new Set([
+          ...(current.retainedAttemptedCaseIds ?? []),
+          ...attemptedCaseIds.filter((caseId) => !tasksByCaseId.has(caseId)),
+        ]),
+      ];
+      return {
+        value: true,
+        nextState: {
+          ...state,
+          pendingBuildReviewBatch: {
+            ...current,
+            dispatchedCaseRefs: [...readyRefs],
+            ...(retainedAttemptedCaseIds.length === 0 ? {} : { retainedAttemptedCaseIds }),
+          },
+        },
+      };
+    });
+    if (!bound.ok) return failStore('case store', bound);
+    if (!bound.value) return fail('pending build-review batch changed before its partial order was reserved');
+    const durableBatch = await store.read();
+    if (!durableBatch.ok) return failStore('case store', durableBatch);
+    for (const [caseId] of tasksByCaseId) {
+      const record = durableBatch.state.cases.find((candidate) => candidate.id === caseId);
+      if (!record) return fail(`reconciled case ${caseId} is unavailable`);
+      const priorRecord = priorById.get(caseId);
+      if (record.resolution === 'open' && priorRecord === undefined)
+        await input.emit?.({
+          type: 'remediation_case_reconciled',
+          domain: 'build_review',
+          lapId: input.aggregate.lapId,
+          caseId,
+          resolution: 'open',
+        });
+      const priorEffect = priorRecord?.effect;
+      const wasReserved = priorEffect?.kind !== 'none' && priorEffect?.status === 'reserved';
+      if (record.effect.kind !== 'none' && record.effect.status === 'reserved' && !wasReserved)
+        await input.emit?.({
+          type: 'remediation_effect_reserved',
+          domain: 'build_review',
+          lapId: input.aggregate.lapId,
+          caseId,
+          effectId: record.effect.id,
+          effectKind: record.effect.kind,
+        });
+    }
+    const pendingActionEffects = durableBatch.state.cases.filter(
+      (record) =>
+        record.effect.kind === 'action' && record.effect.status === 'reserved' && tasksByCaseId.has(record.id),
+    );
+    // The ordinary budget, recurrence, and charge authority: one charge keyed
+    // by the stable reserved effect, so a restart cannot charge twice.
+    const action = await applyBuildReviewActionEffects({
+      projectRoot: input.projectRoot,
+      feature: input.feature,
+      store,
+      tasksByCaseId,
+      chargeInput: input.chargeInput,
+      lapId: input.aggregate.lapId,
+      ...(input.child === undefined ? {} : { child: input.child }),
+      ...(input.chargeEffect === undefined ? {} : { chargeEffect: input.chargeEffect }),
+    });
+    if (!action.ok) {
+      const durablyFailedCaseIds = new Set(action.failedCaseIds ?? []);
+      for (const record of pendingActionEffects) {
+        if (record.effect.kind !== 'action' || !durablyFailedCaseIds.has(record.id)) continue;
+        await input.emit?.({
+          type: 'remediation_effect_failed',
+          domain: 'build_review',
+          lapId: input.aggregate.lapId,
+          caseId: record.id,
+          effectId: record.effect.id,
+          effectKind: 'action',
+          reason: action.reason,
+        });
+      }
+      return failUnlessAccepted(action.reason, {
+        settleAbsentAttempted: false,
+        caseSourceIds: pendingActionEffects.map((record) => new Set(record.sources.map((source) => source.sourceId))),
+      });
+    }
+    if (action.status === 'applied') {
+      await drainOutbox();
+      for (const record of pendingActionEffects) {
+        if (record.effect.kind !== 'action') continue;
+        await input.emit?.({
+          type: 'remediation_effect_applied',
+          domain: 'build_review',
+          lapId: input.aggregate.lapId,
+          caseId: record.id,
+          effectId: record.effect.id,
+          effectKind: 'action',
+        });
+      }
+    }
+    // Route only what this resume settled: the ready repairs and the carried
+    // stops. Held and still-stopped sources are neither current repair
+    // candidates nor a fallback, so they stay pending for a later lap.
+    const routedSourceIds = new Set(
+      [...readyProposals, ...carriedStops].flatMap((proposed) => proposed.sources.map((source) => source.sourceId)),
+    );
+    liveSourceIdsFor = (accepted) =>
+      retainScopeEmptySources(
+        new Set(
+          dispatchSources
+            .filter((source) => !accepted.has(source.findingId))
+            .map(buildReviewAdjudicationSourceId)
+            .filter((sourceId) => routedSourceIds.has(sourceId)),
+        ),
+      );
+    return finalize({ tasksByCaseId, republishWorkOrder: false });
+  };
+  const pendingBatch = prior.state.version === 'v4' ? prior.state.pendingBuildReviewBatch : undefined;
+  if (
+    pendingBatch !== undefined &&
+    pendingBatch.feature === input.feature.feature &&
+    pendingBatch.child === input.child
+  ) {
+    const resumed = await resumePendingBuildReviewBatch(pendingBatch);
+    if (resumed !== undefined) return resumed;
+  }
   // Each adjudication round must carry this exact shared projection. Only the
   // admitted expansion task bodies and binding correction change by round.
   const dispatchContextInput = {
@@ -1702,12 +2188,26 @@ export async function coordinateBuildReviewAdjudication(
       ? failStore('case store', { reason: linked.storeReason, violation: linked.violation })
       : fail(`case reconciliation ${linked.reason}`);
   };
+  // All semantic stops must be collected before any sibling action can be
+  // reserved. The list is also the single terminal authority: every row has
+  // already been linked and emitted when it reaches this boundary.
+  const preReservationStops: Array<{
+    detail: string;
+    sourceIds: ReadonlySet<string>;
+    /** The durable owner an operator resolves, and its proposal in the retained graph. */
+    caseId: string;
+    caseRef: string;
+    proposalSourceIds: readonly string[];
+  }> = [];
+  // One opaque identity per persisted halt, so a clearance recorded for an
+  // earlier halt of the same lap can never authorize a later one.
+  const haltBatchId = `${input.aggregate.lapId}.${randomUUID()}`;
   const haltForRecurrenceLimit = async (
     proposed: (typeof admitted)[number],
     owner: RemediationCaseRecord,
     lineage: ReturnType<typeof buildReviewRecurrenceLineage>,
     reRaiseKind?: 'residual-gap' | 'undeclared',
-  ): Promise<BuildReviewAdjudicationCoordinatorResult> => {
+  ): Promise<BuildReviewAdjudicationCoordinatorResult | undefined> => {
     const linkFailure = await recordHaltingBinding({
       ...proposed,
       case: { ...proposed.case, existingCaseId: owner.id },
@@ -1723,10 +2223,17 @@ export async function coordinateBuildReviewAdjudication(
       lineageCaseIds: [...lineage.caseIds],
       ...(reRaiseKind === undefined ? {} : { reRaiseKind }),
     });
-    return failUnlessAccepted(
-      `semantic remediation case recurrence limit ${owner.id}: lineage ${lineage.caseIds.join(', ')} has ${lineage.appliedAttempts} applied attempts (limit ${BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT})`,
-      { settleAbsentAttempted: false, caseSourceIds: [new Set(proposed.sources.map((source) => source.sourceId))] },
-    );
+    preReservationStops.push({
+      detail:
+        `semantic remediation case recurrence limit ${owner.id}: lineage ${lineage.caseIds.join(', ')} has ${lineage.appliedAttempts} applied attempts ` +
+        `(limit ${BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT}); inspect with ai-conductor build-review findings --feature ${input.feature.feature}${input.child === undefined ? '' : ` --child ${input.child}`}; ` +
+        `accept the finding or fix it in the feature worktree, then clear with ai-conductor halt clear --feature ${input.feature.feature}${input.child === undefined ? '' : ` --child ${input.child}`} --rationale "<why>"`,
+      sourceIds: new Set(proposed.sources.map((source) => source.sourceId)),
+      caseId: owner.id,
+      caseRef: proposed.case.caseRef,
+      proposalSourceIds: proposed.sources.map((source) => source.sourceId),
+    });
+    return undefined;
   };
   // An unbound action over a resolved action owner is deliberately not an
   // ordinary regression: it is a fresh concern at that anchor. Its lineage,
@@ -1775,7 +2282,13 @@ export async function coordinateBuildReviewAdjudication(
     if (lineage.appliedAttempts < BUILD_REVIEW_RECURRENCE_ATTEMPT_LIMIT) continue;
     const caseId = recurrenceOf.at(-1)!;
     const owner = priorCasesBeforeReconcile.get(caseId)!;
-    return haltForRecurrenceLimit(proposed, owner, lineage, reRaiseMetadataByCaseRef.get(proposed.case.caseRef)?.kind);
+    const limitFailure = await haltForRecurrenceLimit(
+      proposed,
+      owner,
+      lineage,
+      reRaiseMetadataByCaseRef.get(proposed.case.caseRef)?.kind,
+    );
+    if (limitFailure) return limitFailure;
   }
   // Carry removes a case from every autonomous effect and escalation lane.
   // The action authority above already derives consistency from that filtered
@@ -1831,6 +2344,7 @@ export async function coordinateBuildReviewAdjudication(
         reuse,
         record.id,
         proposed.sources.map((source) => source.sourceId),
+        haltBatchId,
       );
       const repeatDetail =
         reuse === 'halt-regression' && proposed.case.reRaise?.kind === 'repeat'
@@ -1839,17 +2353,64 @@ export async function coordinateBuildReviewAdjudication(
               return `; declared repeat; lineage ${lineage.caseIds.join(', ')} has ${lineage.appliedAttempts} applied attempts`;
             })()
           : '';
-      return failUnlessAccepted(
-        repeatDetail === '' ? semanticDetail : semanticDetail.replace(';', `${repeatDetail};`),
-        {
-          settleAbsentAttempted: false,
-          // A reused case's own sources belong to the lap that resolved it and
-          // are not live now, so only the reusing proposal's sources can show
-          // that an acceptance retired this failure.
-          caseSourceIds: [new Set([...record.sources, ...proposed.sources].map((source) => source.sourceId))],
-        },
-      );
+      preReservationStops.push({
+        detail: repeatDetail === '' ? semanticDetail : semanticDetail.replace(';', `${repeatDetail};`),
+        // A reused case's own sources belong to the lap that resolved it and
+        // are not live now, so only the reusing proposal's sources can show
+        // that an acceptance retired this failure.
+        sourceIds: new Set([...record.sources, ...proposed.sources].map((source) => source.sourceId)),
+        caseId: record.id,
+        caseRef: proposed.case.caseRef,
+        proposalSourceIds: proposed.sources.map((source) => source.sourceId),
+      });
     }
+  }
+  if (preReservationStops.length > 0) {
+    // The halt is a durable authorization boundary, not just rendered text.
+    // Persist the exact stopped batch under the same store lease used for case
+    // links so a later clearance can be matched to this lap rather than a
+    // similarly worded, stale halt.
+    const batch = await store.mutate(async (state) => ({
+      value: undefined,
+      nextState: {
+        ...state,
+        version: 'v4' as const,
+        prdWideningCases: state.version === 'v1' ? [] : state.prdWideningCases,
+        asBuiltCases: state.version === 'v4' ? state.asBuiltCases : [],
+        suppressions: state.suppressions ?? [],
+        outbox: state.version === 'v1' || state.version === 'v2' ? [] : state.outbox,
+        pendingBuildReviewBatch: {
+          id: haltBatchId,
+          feature: input.feature.feature,
+          ...(input.child === undefined ? {} : { child: input.child }),
+          lapId: input.aggregate.lapId,
+          aggregateDigest: input.aggregate.snapshotDigest,
+          treeHash: input.chargeInput.treeHash ?? 'unavailable',
+          planDigest,
+          ...(input.currentHeadSha === undefined || input.currentHeadSha === null ? {} : { headSha: input.currentHeadSha }),
+          reviewSourceIds: dispatchSourceIds,
+          stoppedSourceIds: [...new Set(preReservationStops.flatMap((stop) => [...stop.sourceIds]))],
+          stops: [
+            ...new Map(
+              preReservationStops.map((stop) => [
+                stop.caseRef,
+                { caseId: stop.caseId, caseRef: stop.caseRef, sourceIds: stop.proposalSourceIds },
+              ]),
+            ).values(),
+          ],
+          graph: retainedBatchGraph(judgement, recurrenceAdmitted),
+          // A replacement halt keeps the attempts an earlier partial order retained.
+          ...(retainedBuildReviewAttemptedCaseIds(state).length === 0
+            ? {}
+            : { retainedAttemptedCaseIds: [...retainedBuildReviewAttemptedCaseIds(state)] }),
+        },
+      },
+    }));
+    if (!batch.ok) return failStore('case store', batch);
+    return failUnlessAccepted(preReservationStops.map((stop) => stop.detail).join('\n'), {
+      settleAbsentAttempted: false,
+      caseSourceIds: preReservationStops.map((stop) => stop.sourceIds),
+    });
   }
   const recordedAt = new Date().toISOString();
   const generateId = input.generateId ?? randomUUID;
@@ -1893,7 +2454,7 @@ export async function coordinateBuildReviewAdjudication(
       const proposed = admitted.find((candidate) => candidate.case.caseRef === caseRef);
       if (!proposed) return fail('case reconciliation recurrence-limit');
       const lineage = reconciled.lineage ?? buildReviewRecurrenceLineage(prior.state.cases, [owner.id]);
-      return haltForRecurrenceLimit(
+      const limitFailure = await haltForRecurrenceLimit(
         reconciled.recurrenceSourceIds === undefined
           ? proposed
           : {
@@ -1904,6 +2465,11 @@ export async function coordinateBuildReviewAdjudication(
         lineage,
         'residual-gap',
       );
+      if (limitFailure) return limitFailure;
+      return failUnlessAccepted(preReservationStops.map((stop) => stop.detail).join('\n'), {
+        settleAbsentAttempted: false,
+        caseSourceIds: preReservationStops.map((stop) => stop.sourceIds),
+      });
     }
     if (reconciled.reason === 'refutation-repeat') {
       const repeatedCaseId = admitted.find((proposed) => proposed.case.disposition === 'refute')?.case.existingCaseId;
@@ -2100,7 +2666,7 @@ export async function coordinateBuildReviewAdjudication(
     if (proposed.sources.every((source) => !liveSourceIdsBeforeAction.has(source.sourceId))) continue;
     const caseId = caseIdsByRef.get(proposed.case.caseRef);
     if (!caseId || proposed.case.effect.kind !== 'action') return fail('action case identity was not reconciled');
-    tasksByCaseId.set(caseId, proposed.case.effect.tasks);
+    tasksByCaseId.set(caseId, workOrderTasks(proposed.case.effect.tasks));
   }
   // This lap's tasks win; carried rows only fill cases the lap did not admit.
   const workOrderTasksByCaseId = new Map([...carriedTasksByCaseId, ...tasksByCaseId]);

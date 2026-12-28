@@ -65,6 +65,7 @@ import {
   prdWideningCasesForState,
   readRemediationCaseStoreFeature,
   RemediationCaseStore,
+  retainedBuildReviewAttemptedCaseIds,
   withPrdWideningCases,
   type RemediationCaseFeatureIdentity,
 } from './remediation-case-store.js';
@@ -7930,7 +7931,15 @@ export class Conductor {
       graph: { sourceOutcomes: [], cases: [] },
       recordedAt: new Date().toISOString(),
       generateId: randomUUID,
-      attemptedCaseIds: attemptEvidence.ok ? attemptEvidence.attemptedCaseIds : [],
+      // A partial build-review order retains held attempts in the case store.
+      attemptedCaseIds: await store
+        .read()
+        .then((current) => [
+          ...new Set([
+            ...(attemptEvidence.ok ? attemptEvidence.attemptedCaseIds : []),
+            ...(current.ok ? retainedBuildReviewAttemptedCaseIds(current.state) : []),
+          ]),
+        ]),
       lapId: aggregate.lapId,
       effectiveAcceptedSourceIds: acceptedSourceIds,
       mechanicallyHealthy: absenceRetirementMechanicallyHealthy,
@@ -17924,6 +17933,11 @@ export class Conductor {
                               treeHash: await currentTreeHash(this.projectRoot),
                               resolvedCount: await countResolvedTasks(this.projectRoot, this.activeRegionChild),
                               reason: buildReviewFailureDetails(parsed).join('\n') || 'build_review adjudicated action',
+                            },
+                            currentHeadSha: await currentCommitSha(this.projectRoot),
+                            replayGapGit: async (args) => {
+                              const result = await this.git(args, { cwd: this.projectRoot });
+                              return { stdout: result.stdout, exitCode: result.exitCode ?? 0 };
                             },
                             ...(this.buildReviewChargeEffect === undefined
                               ? {}

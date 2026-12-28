@@ -24,7 +24,12 @@ export async function captureReplayPreservationGap(
     .map((line) => line.trim())
     .filter(Boolean);
   for (const commit of commits) {
-    const paths = await git(['diff-tree', '--no-commit-id', '--name-only', '-r', commit]);
+    // `diff-tree` ordinarily suppresses a merge's diff entirely.  Compare a
+    // merge against every parent so a foreign change that arrived through a
+    // merge cannot masquerade as a bookkeeping-only replay interval.  This is
+    // deliberately conservative: a path absent from either parent is still a
+    // path the retained review did not prove safe to replay.
+    const paths = await git(['diff-tree', '--no-commit-id', '--name-only', '-r', '-m', commit]);
     if (
       paths.exitCode !== 0 ||
       paths.stdout

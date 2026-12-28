@@ -8,16 +8,18 @@ import {
   type ConductStateLeaseOptions,
 } from './conduct-state-lease.js';
 import { isBelowSeverityThreshold, type BuildReviewSeverity } from './build-review-domain.js';
-import type {
-  RemediationCaseConfidence,
-  RemediationCaseDisposition,
-  RemediationCaseEscalationOwner,
-  RemediationCasePriority,
-  RemediationCaseRefutation,
-  RemediationCaseSourceOutcome,
+import {
+  parseRemediationCaseJudgementValue,
+  type RemediationCaseConfidence,
+  type RemediationCaseDisposition,
+  type RemediationCaseEscalationOwner,
+  type RemediationCaseJudgement,
+  type RemediationCasePriority,
+  type RemediationCaseRefutation,
+  type RemediationCaseSourceOutcome,
 } from './remediation-case-artifact.js';
 import type { ConductorEvent } from '../types/events.js';
-import { pipelinePathFor, type ChildId } from './child-context.js';
+import { parseChildId, pipelinePathFor, type ChildId } from './child-context.js';
 
 /** Envelope format. Feature identity deliberately retains its own version. */
 const STORE_VERSION = 'v4' as const;
@@ -540,6 +542,46 @@ export interface RemediationCaseStoreV4State {
   readonly asBuiltCases: readonly RemediationCaseAsBuiltRecord[];
   readonly suppressions: readonly RemediationCaseSuppressionEntry[];
   readonly outbox: readonly RemediationCaseOutboxEntry[];
+  /** A halted semantic-review batch; retained so authorization can be fenced after restart. */
+  readonly pendingBuildReviewBatch?: PendingBuildReviewBatch;
+}
+
+/**
+ * The durable authority for one halted build-review batch.  The HALT text only
+ * names `id`; clearance, resumption, and replay all read this record.
+ */
+export interface PendingBuildReviewBatch {
+  /** Opaque per-halt identity; a clearance of an earlier halt never matches a later one. */
+  readonly id: string;
+  readonly feature: string;
+  readonly child?: ChildId;
+  readonly lapId: string;
+  readonly aggregateDigest: string;
+  readonly treeHash: string;
+  readonly planDigest: string;
+  /** HEAD before the halt record was committed; absent legacy evidence cannot be replayed across a tree change. */
+  readonly headSha?: string;
+  /** Frozen reviewed source identities; the current lap must still name exactly these sources. */
+  readonly reviewSourceIds?: readonly string[];
+  /** Every source named by the stop. */
+  readonly stoppedSourceIds: readonly string[];
+  /** Each stop's durable owner and its graph reference. */
+  readonly stops: readonly {
+    readonly caseId: string;
+    readonly caseRef: string;
+    readonly sourceIds: readonly string[];
+  }[];
+  /** The validated, admitted graph, replayed on resume without another judge. */
+  readonly graph: RemediationCaseJudgement;
+  /** The ready selection once a partial order was reserved, so a restart restores the same order. */
+  readonly dispatchedCaseRefs?: readonly string[];
+  /** BUILD-attempt evidence for held cases that a narrower work order would otherwise overwrite. */
+  readonly retainedAttemptedCaseIds?: readonly string[];
+}
+
+/** Held attempt evidence is unioned into every later adjudication and settlement read. */
+export function retainedBuildReviewAttemptedCaseIds(state: RemediationCaseStoreState): readonly string[] {
+  return state.version === STORE_VERSION ? (state.pendingBuildReviewBatch?.retainedAttemptedCaseIds ?? []) : [];
 }
 
 export type RemediationCaseStoreState =
@@ -1764,9 +1806,95 @@ function parseV3State(value: Record<string, unknown>): ParsedState {
   };
 }
 
+function boundedIdList(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_SOURCES_PER_CASE &&
+    value.every((id) => boundedString(id, MAX_REFERENCE_LENGTH)) &&
+    new Set(value).size === value.length
+  );
+}
+
+/** Strict, closed parse; `null` marks a malformed batch. */
+function parsePendingBatch(value: unknown): PendingBuildReviewBatch | null {
+  if (!isRecord(value)) return null;
+  const required = [
+    'id',
+    'feature',
+    'lapId',
+    'aggregateDigest',
+    'treeHash',
+    'planDigest',
+    'stoppedSourceIds',
+    'stops',
+    'graph',
+  ];
+  const optional = ['child', 'dispatchedCaseRefs', 'retainedAttemptedCaseIds', 'headSha', 'reviewSourceIds'];
+  const keys = Object.keys(value);
+  if (!required.every((key) => keys.includes(key)) || !keys.every((key) => [...required, ...optional].includes(key)))
+    return null;
+  const child = value.child === undefined ? undefined : parseChildId(value.child as string | number);
+  if (value.child !== undefined && (child === undefined || typeof value.child !== 'number')) return null;
+  if (
+    !['id', 'feature', 'lapId', 'aggregateDigest', 'treeHash', 'planDigest'].every((key) =>
+      boundedString(value[key], MAX_REFERENCE_LENGTH),
+    ) ||
+    (value.headSha !== undefined && !boundedString(value.headSha, MAX_REFERENCE_LENGTH)) ||
+    (value.reviewSourceIds !== undefined && !boundedIdList(value.reviewSourceIds)) ||
+    !boundedIdList(value.stoppedSourceIds) ||
+    (value.dispatchedCaseRefs !== undefined && !boundedIdList(value.dispatchedCaseRefs)) ||
+    (value.retainedAttemptedCaseIds !== undefined && !boundedIdList(value.retainedAttemptedCaseIds)) ||
+    !Array.isArray(value.stops) ||
+    value.stops.length > MAX_CASES
+  )
+    return null;
+  const stops: PendingBuildReviewBatch['stops'][number][] = [];
+  for (const stop of value.stops) {
+    if (
+      !isRecord(stop) ||
+      !exactKeys(stop, ['caseId', 'caseRef', 'sourceIds']) ||
+      !boundedString(stop.caseId, MAX_REFERENCE_LENGTH) ||
+      !boundedString(stop.caseRef, MAX_REFERENCE_LENGTH) ||
+      !boundedIdList(stop.sourceIds)
+    )
+      return null;
+    stops.push({ caseId: stop.caseId, caseRef: stop.caseRef, sourceIds: stop.sourceIds });
+  }
+  const graph = parseRemediationCaseJudgementValue(value.graph);
+  if (!graph.ok) return null;
+  return {
+    id: value.id as string,
+    feature: value.feature as string,
+    ...(child === undefined ? {} : { child }),
+    lapId: value.lapId as string,
+    aggregateDigest: value.aggregateDigest as string,
+    treeHash: value.treeHash as string,
+    planDigest: value.planDigest as string,
+    ...(value.headSha === undefined ? {} : { headSha: value.headSha as string }),
+    ...(value.reviewSourceIds === undefined ? {} : { reviewSourceIds: value.reviewSourceIds as string[] }),
+    stoppedSourceIds: value.stoppedSourceIds as string[],
+    stops,
+    graph: graph.judgement,
+    ...(value.dispatchedCaseRefs === undefined ? {} : { dispatchedCaseRefs: value.dispatchedCaseRefs as string[] }),
+    ...(value.retainedAttemptedCaseIds === undefined
+      ? {}
+      : { retainedAttemptedCaseIds: value.retainedAttemptedCaseIds as string[] }),
+  };
+}
+
 function parseV4State(value: Record<string, unknown>): ParsedState {
   if (
-    !exactKeys(value, ['version', 'feature', 'cases', 'prdWideningCases', 'asBuiltCases', 'suppressions', 'outbox'])
+    !exactKeys(value, ['version', 'feature', 'cases', 'prdWideningCases', 'asBuiltCases', 'suppressions', 'outbox']) &&
+    !exactKeys(value, [
+      'version',
+      'feature',
+      'cases',
+      'prdWideningCases',
+      'asBuiltCases',
+      'suppressions',
+      'outbox',
+      'pendingBuildReviewBatch',
+    ])
   ) {
     return { ok: false, reason: 'malformed-state' };
   }
@@ -1776,6 +1904,9 @@ function parseV4State(value: Record<string, unknown>): ParsedState {
   const asBuiltCases = parseAsBuiltCases(value.asBuiltCases);
   const suppressions = parseSuppressions(value.suppressions);
   const outbox = parseOutbox(value.outbox);
+  const pending =
+    value.pendingBuildReviewBatch === undefined ? undefined : parsePendingBatch(value.pendingBuildReviewBatch);
+  if (pending === null) return { ok: false, reason: 'malformed-state' };
   if (!feature || !cases.ok || !prdWideningCases || !asBuiltCases.ok || !suppressions || !outbox) {
     return !cases.ok ? cases : !asBuiltCases.ok ? asBuiltCases : { ok: false, reason: 'malformed-state' };
   }
@@ -1790,6 +1921,7 @@ function parseV4State(value: Record<string, unknown>): ParsedState {
       asBuiltCases: selectAsBuiltRemediationCases(records),
       suppressions,
       outbox,
+      ...(pending === undefined ? {} : { pendingBuildReviewBatch: pending }),
     },
   };
 }

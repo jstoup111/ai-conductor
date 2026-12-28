@@ -1,11 +1,25 @@
-import { mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { fileIsFreshSinceSession } from './artifacts.js';
 import { pipelinePathFor, type ChildId } from './child-context.js';
 
 export function remediationCaseJudgementPath(projectRoot: string, child?: ChildId): string {
   return pipelinePathFor(projectRoot, 'remediation.json', child);
+}
+
+/**
+ * Keep the case-artifact boundary independent of the broad artifact registry.
+ * A missing freshness check is deliberately treated as stale, matching the
+ * gate-level artifact contract without importing the registry back into the
+ * durable remediation store.
+ */
+async function isFreshSinceSession(path: string, sessionStartedAt: number | undefined): Promise<boolean> {
+  try {
+    const metadata = await stat(path);
+    return sessionStartedAt === undefined || metadata.mtimeMs >= sessionStartedAt;
+  } catch {
+    return false;
+  }
 }
 const MAX_CASE_ROWS = 128;
 const MAX_SOURCE_ROWS = 512;
@@ -38,20 +52,26 @@ export interface RemediationCaseSourceRow {
   readonly caseRef: string;
 }
 
+export interface RemediationCaseActionTask {
+  readonly title: string;
+  /** Omitted only by legacy judgements; new judgements use a unique list or `unknown`. */
+  readonly requiresCases?: readonly string[] | 'unknown';
+  readonly requiresCasesRationale?: string;
+}
+
 export interface RemediationCaseActionEffect {
   readonly kind: 'action';
   readonly route: 'build';
-  readonly tasks: readonly { readonly title: string }[];
+  readonly tasks: readonly RemediationCaseActionTask[];
 }
 
 export interface RemediationCaseV2ActionEffect {
   readonly kind: 'action';
   readonly route: 'build';
-  readonly tasks: readonly {
-    readonly title: string;
+  readonly tasks: readonly (RemediationCaseActionTask & {
     readonly admittedTaskIds: readonly string[];
     readonly admissionRationale: string;
-  }[];
+  })[];
 }
 
 export interface RemediationCaseDeferralEffect {
@@ -224,12 +244,48 @@ function parseEffect(
     ) {
       return { ok: false, reason: 'invalid-action-effect' };
     }
-    const tasks: ({ title: string } | { title: string; admittedTaskIds: string[]; admissionRationale: string })[] = [];
+    const tasks: (
+      | RemediationCaseActionTask
+      | (RemediationCaseActionTask & { admittedTaskIds: string[]; admissionRationale: string })
+    )[] = [];
     for (const task of value.tasks) {
-      const expectedKeys = mode === 'case-v2' ? ['title', 'admittedTaskIds', 'admissionRationale'] : ['title'];
+      const hasRequirements = task !== null && typeof task === 'object' && Object.hasOwn(task, 'requiresCases');
+      const expectedKeys =
+        mode === 'case-v2'
+          ? [
+              'title',
+              'admittedTaskIds',
+              'admissionRationale',
+              ...(hasRequirements && (task as Record<string, unknown>).requiresCases !== 'unknown'
+                ? ['requiresCases', 'requiresCasesRationale']
+                : hasRequirements
+                  ? ['requiresCases']
+                  : []),
+            ]
+          : [
+              'title',
+              ...(hasRequirements && (task as Record<string, unknown>).requiresCases !== 'unknown'
+                ? ['requiresCases', 'requiresCasesRationale']
+                : hasRequirements
+                  ? ['requiresCases']
+                  : []),
+            ];
       if (!isRecord(task) || !hasExactKeys(task, expectedKeys) || !isBoundedString(task.title)) {
         return { ok: false, reason: 'invalid-action-effect' };
       }
+      const prerequisiteEvidence =
+        task.requiresCases === undefined
+          ? {}
+          : task.requiresCases === 'unknown'
+            ? { requiresCases: 'unknown' as const }
+            : !Array.isArray(task.requiresCases) ||
+                task.requiresCases.length > MAX_CASE_ROWS ||
+                !task.requiresCases.every((reference) => isBoundedString(reference, MAX_REFERENCE_LENGTH)) ||
+                new Set(task.requiresCases).size !== task.requiresCases.length ||
+                !isBoundedString(task.requiresCasesRationale)
+              ? undefined
+              : { requiresCases: task.requiresCases, requiresCasesRationale: task.requiresCasesRationale };
+      if (prerequisiteEvidence === undefined) return { ok: false, reason: 'invalid-action-effect' };
       if (mode === 'case-v2') {
         if (
           !Array.isArray(task.admittedTaskIds) ||
@@ -244,9 +300,10 @@ function parseEffect(
           title: task.title,
           admittedTaskIds: task.admittedTaskIds,
           admissionRationale: task.admissionRationale,
+          ...prerequisiteEvidence,
         });
       } else {
-        tasks.push({ title: task.title });
+        tasks.push({ title: task.title, ...prerequisiteEvidence });
       }
     }
     return {
@@ -256,9 +313,9 @@ function parseEffect(
           ? {
               kind: 'action',
               route: 'build',
-              tasks: tasks as { title: string; admittedTaskIds: string[]; admissionRationale: string }[],
+              tasks: tasks as (RemediationCaseActionTask & { admittedTaskIds: string[]; admissionRationale: string })[],
             }
-          : { kind: 'action', route: 'build', tasks: tasks as { title: string }[] },
+          : { kind: 'action', route: 'build', tasks: tasks as RemediationCaseActionTask[] },
     };
   }
   if (disposition === 'escalate' || disposition === 'advisory') {
@@ -561,6 +618,18 @@ function parseRemediationCaseJudgement(value: unknown): ParseResult<RemediationC
 }
 
 /**
+ * Parses an already-materialized judgement value with the same strict contract
+ * as the provider artifact.  The case store uses it to revalidate the graph it
+ * retained for a halted build-review batch before that graph is replayed.
+ */
+export function parseRemediationCaseJudgementValue(
+  value: unknown,
+): { readonly ok: true; readonly judgement: RemediationCaseJudgement } | { readonly ok: false } {
+  const parsed = parseRemediationCaseJudgement(value);
+  return parsed.ok ? { ok: true, judgement: parsed.value } : { ok: false };
+}
+
+/**
  * Reads only the additive case-mode remediation result. Legacy remediation
  * artifacts remain isolated from the typed remediation-plan store.
  */
@@ -569,7 +638,7 @@ export async function readRemediationCaseJudgement(
   sessionStartedAt: number | undefined,
 ): Promise<ReadRemediationCaseJudgementResult> {
   const path = remediationCaseJudgementPath(projectRoot);
-  if (!(await fileIsFreshSinceSession(path, sessionStartedAt))) {
+  if (!(await isFreshSinceSession(path, sessionStartedAt))) {
     return { ok: false, reason: 'missing-or-stale-artifact' };
   }
   let parsed: unknown;

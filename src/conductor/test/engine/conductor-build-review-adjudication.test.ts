@@ -9,7 +9,7 @@
 // real effects, with fakes only at the provider and `gh` boundaries.
 import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -37,6 +37,7 @@ import { parseBuildReviewLapId, type BuildReviewFinding } from '../../src/engine
 import { canonicalizeBuildReviewFindingIdentity } from '../../src/engine/build-review-finding-identity.js';
 import { stampBuildReviewCustomJudgedResult } from '../../src/engine/build-review-finding-identity.js';
 import { EventPersister } from '../../src/engine/event-persister.js';
+import { supersedeHaltRecord } from '../../src/engine/halt-record.js';
 import * as projectPrelude from '../../src/engine/project-prelude.js';
 import { makeGitRunner } from '../../src/engine/rebase.js';
 import * as remediationCaseReconciler from '../../src/engine/remediation-case-reconciler.js';
@@ -649,6 +650,10 @@ interface FixtureOptions {
   readonly persistEvents?: boolean;
   /** Supplies a fixture-specific completed build-review aggregate. */
   readonly aggregate?: unknown;
+  /** Uses a real local repository when the production git identity is under test. */
+  readonly realGit?: boolean;
+  /** Re-materializes a lap from the current HEAD for real-git resume proofs. */
+  readonly aggregateForRoot?: (projectRoot: string) => Promise<unknown>;
   /** Keeps the production conductor's frozen-diff lookup local and deterministic. */
   readonly frozenDiff?: string;
   /** Optional stacked-child loop seam for settlement-tail regressions. */
@@ -661,8 +666,21 @@ interface FixtureOptions {
 }
 
 async function fixture(options: FixtureOptions = {}) {
-  const projectRoot = await mkdtemp(join(tmpdir(), 'conductor-build-review-adjudication-'));
-  roots.push(projectRoot);
+  const fixtureRoot = await mkdtemp(join(tmpdir(), 'conductor-build-review-adjudication-'));
+  roots.push(fixtureRoot);
+  let projectRoot = fixtureRoot;
+  // A real halt record is deliberately written only from a feature worktree,
+  // never from the main checkout.  Build that shape here rather than faking
+  // the record commit: this proof needs the production halt-marker path.
+  if (options.realGit) {
+    const mainGit = makeGitRunner(fixtureRoot);
+    await mainGit(['init', '-q', '-b', 'main']);
+    await mainGit(['config', 'user.email', 'test@example.invalid']);
+    await mainGit(['config', 'user.name', 'Test User']);
+    await mainGit(['commit', '--allow-empty', '-qm', 'fixture main']);
+    projectRoot = join(fixtureRoot, 'feature-worktree');
+    await mainGit(['worktree', 'add', '-qb', 'feature/adjudicated-feature', projectRoot]);
+  }
   const feature = { version: 'v1' as const, repository: projectRoot, feature: 'adjudicated-feature' };
   await mkdir(join(projectRoot, '.pipeline'), { recursive: true });
   await mkdir(join(projectRoot, '.docs', 'plans'), { recursive: true });
@@ -684,6 +702,12 @@ async function fixture(options: FixtureOptions = {}) {
   await seedCleanFeatureSimplifyRecord(projectRoot);
   await options.seedPipeline?.(projectRoot);
 
+  if (options.realGit) {
+    const localGit = makeGitRunner(projectRoot);
+    await localGit(['add', '.']);
+    await localGit(['commit', '-qm', 'fixture baseline']);
+  }
+
   const statePath = join(projectRoot, '.pipeline', 'state.json');
   const state: Record<string, unknown> = {
     complexity_tier: 'M',
@@ -699,7 +723,7 @@ async function fixture(options: FixtureOptions = {}) {
   const mixed = options.infrastructure && options.infrastructure !== 'none';
   const scopeIncomplete = options.scopeIncomplete !== undefined;
   const clean = options.rawVerdict === 'PASS';
-  const raw =
+  let raw =
     options.aggregate ??
     (options.scopeEmpty
       ? scopeEmptyAggregate()
@@ -716,6 +740,7 @@ async function fixture(options: FixtureOptions = {}) {
                 : scopeIncomplete
                   ? scopeIncompleteAggregate()
                   : aggregate(mixed ? 'mixed' : 'judged'));
+  if (options.aggregateForRoot !== undefined) raw = await options.aggregateForRoot(projectRoot);
 
   const dispatched: StepName[] = [];
   const artifactMtimes = new Map<string, number>();
@@ -763,6 +788,7 @@ async function fixture(options: FixtureOptions = {}) {
         return { success: true };
       }
       if (step === 'build_review') {
+        if (options.aggregateForRoot !== undefined) raw = await options.aggregateForRoot(projectRoot);
         await writeFile(
           pipelinePathFor(projectRoot, 'build-review.json', options.buildReviewChild),
           JSON.stringify(raw),
@@ -958,8 +984,11 @@ async function fixture(options: FixtureOptions = {}) {
             'settleRemediationCasesOnCleanBuildReview',
           )
           .mockResolvedValue(options.cleanPassSettlement);
-  const git =
-    options.frozenDiff === undefined
+  const git = options.realGit
+    ? vi
+        .spyOn(conductor as unknown as { git: GitRunner }, 'git')
+        .mockImplementation((args) => makeGitRunner(projectRoot)(args))
+    : options.frozenDiff === undefined
       ? undefined
       : vi.spyOn(conductor as unknown as { git: GitRunner }, 'git').mockResolvedValue({ stdout: options.frozenDiff });
   for (const relative of ['.pipeline/remediation-cases.json', '.pipeline/build-review-work-order.json']) {
@@ -979,7 +1008,7 @@ async function fixture(options: FixtureOptions = {}) {
   } finally {
     cleanPassSettlement?.mockRestore();
     persister?.stop();
-    git?.mockRestore();
+    if (!options.realGit) git?.mockRestore();
   }
 
   return {
@@ -4742,5 +4771,421 @@ describe('engine/conductor — build_review post-join adjudication wiring', () =
     expect(await run.haltMarker()).toContain('uncovered build-review coverage failure');
     expect(await run.haltMarker()).toContain('scope-incomplete testQuality test/example.test.ts:2');
     expect(await run.haltMarker()).toContain('the pinned binding is incomplete');
+  });
+});
+
+/**
+ * A halted repeat batch resumed through the real conductor: repeats A and B
+ * were already attempted, X is independent, Y requires A, Z requires B.
+ */
+const RESUME_REFS = ['A', 'B', 'X', 'Y', 'Z'] as const;
+type ResumeRef = (typeof RESUME_REFS)[number];
+const RESUME_FINDINGS = Object.fromEntries(
+  RESUME_REFS.map((ref, index): [ResumeRef, BuildReviewFinding] => [
+    ref,
+    {
+      concernKind: 'test-insensitive',
+      summary: `Finding ${ref} remains.`,
+      evidenceLocations: [`test/resume-${ref}.test.ts:1`],
+      anchor: {
+        rubric: 'testQuality',
+        locus: {
+          path: `test/resume-${ref}.test.ts`,
+          contentHash: `sha256:${String(index + 1).repeat(64)}`,
+          display: `resume ${ref}`,
+        },
+      },
+    },
+  ]),
+) as Record<ResumeRef, BuildReviewFinding>;
+const resumeSourceId = (ref: ResumeRef) =>
+  `testQuality:${
+    canonicalizeBuildReviewFindingIdentity({
+      rubric: 'testQuality',
+      contractVersion: 'v3',
+      concernKind: RESUME_FINDINGS[ref].concernKind,
+      anchor: RESUME_FINDINGS[ref].anchor,
+    })!.id
+  }`;
+
+function resumeBatchAggregate(): unknown {
+  return joinBuildReviewRubricOutcomes({
+    lapId: LAP_ID,
+    snapshotDigest: SNAPSHOT,
+    results: {
+      testQuality: {
+        kind: 'judged',
+        rubric: 'testQuality',
+        lapId: LAP_ID,
+        snapshotDigest: SNAPSHOT,
+        contractVersion: 'v3',
+        findings: RESUME_REFS.map((ref) => RESUME_FINDINGS[ref]),
+        verdict: 'FAIL',
+      },
+    },
+  });
+}
+
+function resumeBatchJudgement(): unknown {
+  const requires: Record<'X' | 'Y' | 'Z', readonly string[]> = { X: [], Y: ['A'], Z: ['B'] };
+  return {
+    mode: 'case-v1',
+    domain: 'build_review',
+    sourceOutcomes: RESUME_REFS.map((ref) => ({ sourceId: resumeSourceId(ref), outcome: 'acted', caseRef: ref })),
+    cases: RESUME_REFS.map((ref) => ({
+      caseRef: ref,
+      ...(ref === 'A' || ref === 'B' ? { existingCaseId: `case-${ref}` } : {}),
+      disposition: 'act',
+      priority: 'high',
+      confidence: 'high',
+      rationale: `${ref} is a verified finding.`,
+      effect: {
+        kind: 'action',
+        route: 'build',
+        tasks: [
+          ref === 'A' || ref === 'B'
+            ? { title: `Repair ${ref} again` }
+            : {
+                title: `Repair ${ref}`,
+                requiresCases: requires[ref],
+                requiresCasesRationale: `${ref} depends only on ${requires[ref].join(', ') || 'nothing'}.`,
+              },
+        ],
+      },
+    })),
+  };
+}
+
+async function seedAttemptedRepeats(root: string): Promise<void> {
+  const feature = { version: 'v1' as const, repository: root, feature: 'adjudicated-feature' };
+  const attempted = (ref: 'A' | 'B') => ({
+    id: `case-${ref}`,
+    domain: 'build_review',
+    disposition: 'act',
+    priority: 'high',
+    confidence: 'high',
+    rationale: `${ref} was already repaired once.`,
+    resolution: 'open',
+    sources: [{ sourceId: resumeSourceId(ref), outcome: 'acted', recordedAt: '2026-12-27T00:00:00.000Z' }],
+    effect: { id: `effect-${ref}`, kind: 'action', status: 'applied', workOrderId: `order-${ref}` },
+  });
+  await writeFile(
+    join(root, '.pipeline', 'remediation-cases.json'),
+    JSON.stringify({ version: 'v1', feature, cases: [attempted('A'), attempted('B')] }),
+    'utf8',
+  );
+  await publishBuildReviewWorkOrder(root, {
+    version: 'v1',
+    domain: 'build_review',
+    feature,
+    effectId: 'effect-A',
+    cases: [
+      { caseId: 'case-A', priority: 'high', tasks: [{ title: 'Prior repair A' }] },
+      { caseId: 'case-B', priority: 'high', tasks: [{ title: 'Prior repair B' }] },
+    ],
+  });
+  await markBuildReviewWorkOrderAttempted(root, feature);
+}
+
+/** The operator's two recovery acts, exactly as resolve-case and halt clear record them. */
+async function resolveAndClear(
+  root: string,
+  order: 'resolve-first' | 'clear-first',
+  options: { readonly persistResolvedHaltRecord?: boolean } = {},
+): Promise<void> {
+  const feature = { version: 'v1' as const, repository: root, feature: 'adjudicated-feature' };
+  const store = new RemediationCaseStore(root, feature);
+  const halted = await store.read();
+  if (!halted.ok || halted.state.version !== 'v4' || halted.state.pendingBuildReviewBatch === undefined)
+    throw new Error('expected the repeat halt to persist its batch');
+  const batchId = halted.state.pendingBuildReviewBatch.id;
+  const resolve = async () => {
+    const resolved = await store.resolveByOperator({
+      caseId: 'case-A',
+      operator: 'op',
+      rationale: 'A is accepted as delivered.',
+      resolvedAt: new Date().toISOString(),
+    });
+    expect(resolved).toMatchObject({ ok: true, value: { kind: 'resolved' } });
+  };
+  const clear = async () => {
+    await writeFile(
+      join(root, '.pipeline', 'events.jsonl'),
+      `${JSON.stringify({
+        type: 'halt_clear_authorized',
+        feature: 'adjudicated-feature',
+        operator: 'op',
+        rationale: 'A resolved',
+        haltClass: 'needs-human',
+        step: 'build_review',
+        batchId,
+        ts: new Date().toISOString(),
+      })}\n`,
+      { flag: 'a' },
+    );
+    await rm(join(root, '.pipeline', 'HALT'), { force: true });
+    await rm(join(root, '.pipeline', 'HALT.class'), { force: true });
+    if (options.persistResolvedHaltRecord) {
+      // This isolated repository has no remote, so the record's already-made
+      // commit reports a best-effort push failure.  The HEAD assertion below
+      // is the authority that both local record commits really occurred.
+      await expect(supersedeHaltRecord(root, basename(root), 'operator')).resolves.toMatchObject({
+        kind: expect.stringMatching(/^(written|pushFailed)$/),
+      });
+    }
+  };
+  if (order === 'resolve-first') {
+    await resolve();
+    await clear();
+  } else {
+    await clear();
+    await resolve();
+  }
+}
+
+/** A fresh review artifact whose snapshot and lap identity follow the real local HEAD. */
+async function headDerivedResumeBatchAggregate(root: string): Promise<unknown> {
+  const git = makeGitRunner(root);
+  const head = (await git(['rev-parse', 'HEAD'])).stdout.trim();
+  const lapId = parseBuildReviewLapId(`lap-${head}`)!;
+  const snapshotDigest = `sha256:${head.padEnd(64, '0')}`;
+  return joinBuildReviewRubricOutcomes({
+    lapId,
+    snapshotDigest,
+    results: {
+      testQuality: {
+        kind: 'judged',
+        rubric: 'testQuality',
+        lapId,
+        snapshotDigest,
+        contractVersion: 'v3',
+        findings: RESUME_REFS.map((ref) => RESUME_FINDINGS[ref]),
+        verdict: 'FAIL',
+      },
+    },
+  });
+}
+
+describe('engine/conductor — resuming a halted build-review batch', () => {
+  // Covers: task:10r1
+  it.each(['resolve-first', 'clear-first'] as const)(
+    'preserves a halted graph across committed halt bookkeeping with current HEAD evidence (%s)',
+    async (order) => {
+      const run = await fixture({
+        realGit: true,
+        aggregateForRoot: headDerivedResumeBatchAggregate,
+        judgement: resumeBatchJudgement(),
+        seedPipeline: seedAttemptedRepeats,
+      });
+      const git = makeGitRunner(run.projectRoot);
+      expect(await readFile(join(run.projectRoot, '.docs', 'halted', 'feature-worktree.md'), 'utf8')).toContain(
+        'Status: halted',
+      );
+      const haltedHead = (await git(['rev-parse', 'HEAD'])).stdout.trim();
+
+      await resolveAndClear(run.projectRoot, order, { persistResolvedHaltRecord: true });
+      expect(await readFile(join(run.projectRoot, '.docs', 'halted', 'feature-worktree.md'), 'utf8')).toContain(
+        'Status: resolved',
+      );
+      expect((await git(['rev-parse', 'HEAD'])).stdout.trim()).not.toBe(haltedHead);
+      expect((await git(['log', '--format=%s', '-2'])).stdout).toContain('halt record: feature-worktree');
+      expect((await git(['log', '--format=%s', '-2'])).stdout).toContain('halt record resolved: feature-worktree');
+      await run.rerun();
+
+      expect(run.remediateDispatches()).toBe(1);
+      expect(run.dispatched.filter((step) => step === 'build')).toEqual(['build']);
+      const orderFile = (await run.readJson('.pipeline/build-review-work-order.json')) as {
+        cases: Array<{ tasks: Array<{ title: string }> }>;
+      };
+      expect(orderFile.cases.map((row) => row.tasks[0]?.title).sort()).toEqual(['Repair X', 'Repair Y']);
+      const cases = (await run.readJson('.pipeline/remediation-cases.json')) as {
+        cases: Array<{ id: string; resolution: string; rationale: string }>;
+      };
+      expect(cases.cases.find((record) => record.id === 'case-B')?.resolution).toBe('open');
+      expect(cases.cases.some((record) => record.rationale === 'Z is a verified finding.')).toBe(false);
+      const ledger = (await run.readJson('.pipeline/kickback-ledger.json')) as {
+        gates: { build_review: { chargedEffectIds: string[] } };
+      };
+      expect(ledger.gates.build_review.chargedEffectIds).toHaveLength(1);
+    },
+  );
+
+  // Covers: task:10r1
+  it('refuses partial dispatch when the halt interval contains a non-bookkeeping commit', async () => {
+    const run = await fixture({
+      realGit: true,
+      aggregateForRoot: headDerivedResumeBatchAggregate,
+      judgement: resumeBatchJudgement(),
+      seedPipeline: seedAttemptedRepeats,
+    });
+    await resolveAndClear(run.projectRoot, 'resolve-first', { persistResolvedHaltRecord: true });
+    await writeFile(join(run.projectRoot, 'foreign-change.ts'), 'export const changed = true;\n');
+    const git = makeGitRunner(run.projectRoot);
+    await git(['add', 'foreign-change.ts']);
+    await git(['commit', '-qm', 'unrelated feature change']);
+
+    await run.rerun();
+
+    expect(run.dispatched.filter((step) => step === 'build')).toEqual([]);
+    await expect(readFile(join(run.projectRoot, '.pipeline/kickback-ledger.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  // Covers: task:10r1
+  it('refuses partial dispatch when a merge introduces a non-bookkeeping path into the halt interval', async () => {
+    const run = await fixture({
+      realGit: true,
+      aggregateForRoot: headDerivedResumeBatchAggregate,
+      judgement: resumeBatchJudgement(),
+      seedPipeline: seedAttemptedRepeats,
+    });
+    await resolveAndClear(run.projectRoot, 'resolve-first', { persistResolvedHaltRecord: true });
+    const git = makeGitRunner(run.projectRoot);
+    const featureBranch = (await git(['branch', '--show-current'])).stdout.trim();
+    await git(['checkout', '-qb', 'foreign-interval-change']);
+    await writeFile(join(run.projectRoot, 'merged-foreign-change.ts'), 'export const changed = true;\n');
+    await git(['add', 'merged-foreign-change.ts']);
+    await git(['commit', '-qm', 'unrelated merged feature change']);
+    await git(['checkout', '-q', featureBranch]);
+    await git(['merge', '--no-ff', 'foreign-interval-change', '-m', 'merge unrelated feature change']);
+
+    await run.rerun();
+
+    expect(run.dispatched.filter((step) => step === 'build')).toEqual([]);
+    await expect(readFile(join(run.projectRoot, '.pipeline/kickback-ledger.json'), 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+  });
+
+  // Covers: task:10
+  it.each(['resolve-first', 'clear-first'] as const)(
+    'sends only X and Y to BUILD after A is resolved and the batch cleared (%s)',
+    async (order) => {
+      const treeSpy = vi.spyOn(projectPrelude, 'currentTreeHash').mockResolvedValue('tree-resume');
+      try {
+        const run = await fixture({
+          aggregate: resumeBatchAggregate(),
+          judgement: resumeBatchJudgement(),
+          seedPipeline: seedAttemptedRepeats,
+        });
+        expect(await run.haltMarker()).toContain('semantic remediation case repeat case-A');
+        expect(await run.haltMarker()).toContain('semantic remediation case repeat case-B');
+        expect(run.dispatched).not.toContain('build');
+
+        await resolveAndClear(run.projectRoot, order);
+        await run.rerun();
+
+        expect(run.remediateDispatches()).toBe(1);
+        expect(run.dispatched.filter((step) => step === 'build')).toEqual(['build']);
+        // The run ends at the fixture's BUILD sentinel, never another repeat halt.
+        expect(await run.haltMarker()).not.toContain('semantic remediation case repeat');
+        const workOrder = (await run.readJson('.pipeline/build-review-work-order.json')) as {
+          cases: Array<{ caseId: string; tasks: Array<{ title: string }> }>;
+        };
+        // This is the first and only BUILD handoff.  Preserve its durable row
+        // order: the retry prompt and repair ids must describe this exact order,
+        // not merely an equivalent unordered collection of tasks.
+        const orderedRepairs = workOrder.cases.map((row) => row.tasks.map((task) => task.title).join(', '));
+        expect(orderedRepairs).toHaveLength(2);
+        expect(orderedRepairs).toEqual(expect.arrayContaining(['Repair X', 'Repair Y']));
+        const repairIds = /^build-review admitted repair (.+)$/m.exec(run.kickbackEvidence.at(-1) ?? '')?.[1];
+        expect(repairIds?.split(', ').sort()).toEqual(workOrder.cases.map((row) => row.caseId).sort());
+        const prompt = run.retryReasons.get('build')!;
+        expect(prompt).toContain('Repair X');
+        expect(prompt).toContain('Repair Y');
+        // The prompt retains the durable row sequence, even though each
+        // clearance order receives fresh (and intentionally opaque) case ids.
+        expect(prompt.indexOf(orderedRepairs[0]!)).toBeLessThan(prompt.indexOf(orderedRepairs[1]!));
+        expect(prompt).not.toContain('Repair Z');
+        expect(prompt).not.toContain('Repair B again');
+        const cases = (await run.readJson('.pipeline/remediation-cases.json')) as {
+          cases: Array<{ id: string; resolution: string; rationale: string }>;
+          pendingBuildReviewBatch: { retainedAttemptedCaseIds?: string[] };
+        };
+        expect(cases.cases.find((record) => record.id === 'case-B')).toMatchObject({ resolution: 'open' });
+        expect(cases.cases.some((record) => record.rationale === 'Z is a verified finding.')).toBe(false);
+        // B keeps its earlier attempt, so the next lap cannot take a free repeat.
+        expect(cases.pendingBuildReviewBatch.retainedAttemptedCaseIds).toContain('case-B');
+        const ledger = (await run.readJson('.pipeline/kickback-ledger.json')) as {
+          gates: { build_review: { chargedEffectIds: string[] } };
+        };
+        expect(ledger.gates.build_review.chargedEffectIds).toHaveLength(1);
+      } finally {
+        treeSpy.mockRestore();
+      }
+    },
+  );
+
+  // Covers: task:12
+  it('recovers the same partial order with one charge after an interruption that followed the charge', async () => {
+    const { chargeBuildReviewEffectInLedger } = await import('../../src/engine/kickback-ledger.js');
+    const durable = ['remediation-cases.json', 'build-review-work-order.json', 'kickback-ledger.json'];
+    let interrupted: Map<string, string> | undefined;
+    let projectRoot = '';
+    const charge = vi.fn(async (...args: Parameters<typeof chargeBuildReviewEffectInLedger>) => {
+      const charged = await chargeBuildReviewEffectInLedger(...args);
+      // The process "dies" here: the ledger and order are durable, the case
+      // store has not yet recorded the application, and BUILD never started.
+      interrupted ??= new Map(
+        await Promise.all(
+          durable.map(async (name) => [name, await readFile(join(projectRoot, '.pipeline', name), 'utf8')] as const),
+        ),
+      );
+      return charged;
+    });
+    const treeSpy = vi.spyOn(projectPrelude, 'currentTreeHash').mockResolvedValue('tree-resume');
+    try {
+      const run = await fixture({
+        aggregate: resumeBatchAggregate(),
+        judgement: resumeBatchJudgement(),
+        chargeEffect: charge as never,
+        seedPipeline: async (root) => {
+          projectRoot = root;
+          await seedAttemptedRepeats(root);
+        },
+      });
+      await resolveAndClear(run.projectRoot, 'resolve-first');
+      await run.rerun();
+      const firstOrder = (await run.readJson('.pipeline/build-review-work-order.json')) as {
+        effectId: string;
+        cases: Array<{ caseId: string }>;
+      };
+      expect(interrupted).toBeDefined();
+      const interruptedOrder = JSON.parse(interrupted!.get('build-review-work-order.json')!) as typeof firstOrder;
+      const interruptedCases = JSON.parse(interrupted!.get('remediation-cases.json')!) as {
+        pendingBuildReviewBatch: { retainedAttemptedCaseIds?: string[] };
+      };
+      expect(interruptedOrder.effectId).toBe(firstOrder.effectId);
+      expect(interruptedOrder.cases).toEqual(firstOrder.cases);
+      expect(interruptedCases.pendingBuildReviewBatch.retainedAttemptedCaseIds).toEqual(
+        expect.arrayContaining(['case-A', 'case-B']),
+      );
+      for (const [name, contents] of interrupted!) await writeFile(join(run.projectRoot, '.pipeline', name), contents);
+      // A real interruption leaves no marker; drop the fixture's BUILD-sentinel HALT.
+      await rm(join(run.projectRoot, '.pipeline', 'HALT'), { force: true });
+      await rm(join(run.projectRoot, '.pipeline', 'HALT.class'), { force: true });
+
+      await run.rerun();
+
+      const recovered = (await run.readJson('.pipeline/build-review-work-order.json')) as typeof firstOrder;
+      expect(recovered.effectId).toBe(firstOrder.effectId);
+      expect(recovered.cases.map((row) => row.caseId)).toEqual(firstOrder.cases.map((row) => row.caseId));
+      expect(charge).toHaveBeenCalledTimes(2);
+      const ledger = (await run.readJson('.pipeline/kickback-ledger.json')) as {
+        gates: { build_review: { count: number; chargedEffectIds: string[] } };
+      };
+      expect(ledger.gates.build_review.count).toBe(1);
+      expect(ledger.gates.build_review.chargedEffectIds).toEqual([firstOrder.effectId]);
+      expect(run.remediateDispatches()).toBe(1);
+      expect(run.dispatched.filter((step) => step === 'build')).toEqual(['build', 'build']);
+      expect(await run.haltMarker()).not.toContain('semantic remediation case repeat');
+      const cases = (await run.readJson('.pipeline/remediation-cases.json')) as {
+        pendingBuildReviewBatch: { retainedAttemptedCaseIds?: string[] };
+      };
+      expect(cases.pendingBuildReviewBatch.retainedAttemptedCaseIds).toEqual(
+        expect.arrayContaining(['case-A', 'case-B']),
+      );
+    } finally {
+      treeSpy.mockRestore();
+    }
   });
 });
