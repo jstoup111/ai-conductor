@@ -496,8 +496,11 @@ function resumeAggregate(refs: readonly ResumeRef[]) {
   });
 }
 
-function resumeJudgement(refs: readonly ResumeRef[], sourceIdOf: (ref: ResumeRef) => string): RemediationCaseJudgement {
-  const requires: Record<'X' | 'Y' | 'Z', readonly string[]> = { X: [], Y: ['A'], Z: ['B'] };
+function resumeJudgement(
+  refs: readonly ResumeRef[],
+  sourceIdOf: (ref: ResumeRef) => string,
+  requires: Record<'X' | 'Y' | 'Z', readonly string[]> = { X: [], Y: ['A'], Z: ['B'] },
+): RemediationCaseJudgement {
   return {
     mode: 'case-v1',
     domain: 'build_review',
@@ -526,7 +529,10 @@ function resumeJudgement(refs: readonly ResumeRef[], sourceIdOf: (ref: ResumeRef
   };
 }
 
-async function haltedBatch(refs: readonly ResumeRef[] = RESUME_REFS) {
+async function haltedBatch(
+  refs: readonly ResumeRef[] = RESUME_REFS,
+  requires: Record<'X' | 'Y' | 'Z', readonly string[]> = { X: [], Y: ['A'], Z: ['B'] },
+) {
   const projectRoot = await root();
   const recorded = resumeAggregate(refs);
   const sources = projectBuildReviewAggregateSources(recorded)!;
@@ -566,7 +572,7 @@ async function haltedBatch(refs: readonly ResumeRef[] = RESUME_REFS) {
     ],
   });
   await markBuildReviewWorkOrderAttempted(projectRoot, feature);
-  const judgement = resumeJudgement(refs, sourceIdOf);
+  const judgement = resumeJudgement(refs, sourceIdOf, requires);
   let id = 0;
   const adjudication = (overrides: Partial<ReturnType<typeof coordinatorInput>> & Record<string, unknown> = {}) => ({
     ...coordinatorInput(projectRoot, async () => judgement),
@@ -583,6 +589,7 @@ async function haltedBatch(refs: readonly ResumeRef[] = RESUME_REFS) {
     projectRoot,
     store,
     batch,
+    halt,
     judgement,
     sourceIdOf,
     resolve: async (caseId: string) => {
@@ -617,10 +624,13 @@ async function haltedBatch(refs: readonly ResumeRef[] = RESUME_REFS) {
       const lapJudgement =
         laterRefs === undefined
           ? judgement
-          : resumeJudgement(laterRefs, (ref) =>
-              buildReviewAdjudicationSourceId(
-                projectBuildReviewAggregateSources(lapAggregate)![laterRefs.indexOf(ref)]!,
-              ),
+          : resumeJudgement(
+              laterRefs,
+              (ref) =>
+                buildReviewAdjudicationSourceId(
+                  projectBuildReviewAggregateSources(lapAggregate)![laterRefs.indexOf(ref)]!,
+                ),
+              requires,
             );
       const judge = vi.fn(async () => lapJudgement);
       const charge = vi.fn(async () => ({
@@ -652,6 +662,24 @@ async function haltedBatch(refs: readonly ResumeRef[] = RESUME_REFS) {
 }
 
 describe('resuming a halted build-review batch through applyBuildReviewOutcome', () => {
+  // Covers: task:5
+  it('renders both resolution forecasts from applyBuildReviewOutcome without admitting preview repairs', async () => {
+    const halted = await haltedBatch(['A', 'B', 'X', 'Y'], { X: ['A'], Y: ['A', 'B'], Z: [] });
+
+    expect(halted.halt).toMatchObject({ kind: 'infrastructure', status: 'halt' });
+    if (halted.halt.kind !== 'infrastructure') throw new Error('expected repeat halt');
+    expect(halted.halt.reason).toContain('resolving A: ready for BUILD: X');
+    expect(halted.halt.reason).toContain('resolving B: ready for BUILD: none');
+    expect(halted.halt.reason).toContain('Y (waiting-prerequisite: B)');
+    expect(halted.halt.reason).toContain('X (waiting-prerequisite: A), Y (waiting-prerequisite: A)');
+
+    const order = JSON.parse(
+      await readFile(join(halted.projectRoot, '.pipeline', 'build-review-work-order.json'), 'utf8'),
+    ) as { cases: { caseId: string }[] };
+    // The halt's original repeats remain recorded; forecasts never create X/Y work.
+    expect(order.cases.map((row) => row.caseId)).toEqual(['case-A', 'case-B']);
+  });
+
   // Covers: task:9, task:10
   it('reserves and charges only the ready repairs once A is resolved and its batch cleared', async () => {
     const halted = await haltedBatch();
